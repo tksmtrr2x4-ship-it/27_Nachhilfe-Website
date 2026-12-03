@@ -150,7 +150,7 @@ export function finde(daten, roh) {
       gruppe: "Schüler:in",
       titel: s.name,
       zeile: [s.studentClass ? `Klasse ${s.studentClass}` : "", s.school].filter(Boolean).join(" · "),
-      href: `/admin/schueler?schueler=${encodeURIComponent(s._id)}`,
+      href: `/admin/schueler?id=${encodeURIComponent(s._id)}`,
     }));
 
   const stunden = (daten.bookings || [])

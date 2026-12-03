@@ -11,6 +11,7 @@ import Suche from "@/components/admin/shell/Suche";
 import StundenDrawer from "@/components/admin/cockpit/StundenDrawer";
 import { STUNDE_GEAENDERT } from "@/components/admin/shell/stunde";
 import Ikone from "@/components/admin/ui/Symbole";
+import useAppBruecke from "@/components/admin/shell/useAppBruecke";
 
 // Rahmen aller Admin-Seiten – gebaut wie eine Apple-App (Oktober 2026):
 //   Mac/iPad (ab md)  schwebende Glas-Seitenleiste links; schmal (nur Symbole)
@@ -36,6 +37,8 @@ export default function AdminShell({ children, logo = null }) {
   const area = areaForPath(pathname);
   const [mehr, setMehr] = useState(false);
   const [sucheOffen, setSucheOffen] = useState(false);
+  // In der Apple-App übernehmen native Leisten Navigation, Titel und Suche.
+  useAppBruecke({ pathname, router, params });
 
   // Alte Lesezeichen weiterleiten: ?tab=… und Adressen vor dem Umbau.
   const legacyTab = params.get("tab");
@@ -85,7 +88,7 @@ export default function AdminShell({ children, logo = null }) {
   const untertitel = area?.slug === "uebersicht" ? heuteText() : area?.hint;
 
   // Das Kommunikations-Tool ist eine eigene App im Vollbild (wie FaceTime).
-  if (pathname.startsWith("/admin/kommunikation")) {
+  if (pathname.startsWith("/admin/kommunikation") || pathname.startsWith("/admin/app-verbinden")) {
     return (
       <div className="cockpit min-h-[100dvh]">
         {children}
@@ -104,7 +107,7 @@ export default function AdminShell({ children, logo = null }) {
     <div className="cockpit min-h-[100dvh]">
       {/* ── Seitenleiste (Mac/iPad) ─────────────────────────────────── */}
       <aside
-        className="ck-glas-stark fixed bottom-3 left-3 top-3 z-30 hidden w-[76px] flex-col rounded-[24px] md:flex xl:w-[244px]"
+        className="ck-huelle-leiste ck-glas-stark fixed bottom-3 left-3 top-3 z-30 hidden w-[76px] flex-col rounded-[24px] md:flex xl:w-[244px]"
         style={{ top: "max(0.75rem, env(safe-area-inset-top))" }}
       >
         <Link href="/admin" className="flex items-center justify-center gap-2.5 px-3 pb-2 pt-4 xl:justify-start xl:px-4">
@@ -190,9 +193,9 @@ export default function AdminShell({ children, logo = null }) {
       </aside>
 
       {/* ── Inhalt ─────────────────────────────────────────────────── */}
-      <div className="md:pl-[88px] xl:pl-[256px]">
+      <div className="ck-huelle-rahmen md:pl-[88px] xl:pl-[256px]">
         <div className="ck-inhalt mx-auto max-w-[1220px] px-4 pb-32 sm:px-6 md:pb-12 lg:px-8" style={{ paddingTop: "max(1rem, env(safe-area-inset-top))" }}>
-          <header className="flex items-end gap-3 pb-5 pt-2 md:pt-6">
+          <header className="ck-huelle-kopf flex items-end gap-3 pb-5 pt-2 md:pt-6">
             <div className="min-w-0 flex-1">
               <h1 className="ck-grosser-titel truncate text-[32px] font-bold leading-[1.1] md:text-[34px]">{area?.label}</h1>
               {untertitel ? <p className="mt-1 truncate text-[15px] text-[var(--ck-muted)]">{untertitel}</p> : null}
@@ -209,7 +212,7 @@ export default function AdminShell({ children, logo = null }) {
 
           <main className="min-w-0">{children}</main>
 
-          <div className="mt-10 hidden md:block">
+          <div className="ck-huelle-install mt-10 hidden md:block">
             <InstallApp />
           </div>
         </div>
@@ -240,7 +243,7 @@ export default function AdminShell({ children, logo = null }) {
       {/* ── Tab-Leiste (iPhone) ─────────────────────────────────────── */}
       <nav
         aria-label="Bereiche"
-        className="ck-glas-stark fixed inset-x-3 z-30 rounded-[26px] md:hidden"
+        className="ck-huelle-tabs ck-glas-stark fixed inset-x-3 z-30 rounded-[26px] md:hidden"
         style={{ bottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
         <ul className="flex px-1.5 py-1">

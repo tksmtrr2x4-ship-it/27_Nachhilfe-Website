@@ -463,6 +463,12 @@ test("Tür-Weiterleitung zeigt relativ auf /admin", async () => {
     assert.equal(gut.status, 307);
     const ziel = gut.headers.get("location");
     assert.equal(ziel, "/admin");
+
+    // Die Apple-App bringt ihre Anmelde-Aufgabe mit; alles andere wird ignoriert.
+    const aufgabe = "a".repeat(43);
+    const app = (wert) => tor.GET({ ...anfrage, url: `http://localhost:3000/tor/x?aufgabe=${encodeURIComponent(wert)}` }, { params: Promise.resolve({ code: "dauercode-12345" }) });
+    assert.equal((await app(aufgabe)).headers.get("location"), `/admin/app-verbinden?aufgabe=${aufgabe}`);
+    assert.equal((await app("https://boese.example/")).headers.get("location"), "/admin");
     // Der eigentliche Punkt: kein absolutes Ziel. `new URL("/admin",
     // request.url)` ergab auf dem Server https://localhost:3000/admin, weil
     // Next.js in Route Handlers die eigene Adresse einsetzt und nicht den

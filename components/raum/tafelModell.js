@@ -125,3 +125,38 @@ export function stuecke(text, groesse = 15000) {
   for (let i = 0; i < text.length; i += groesse) teile.push(text.slice(i, i + groesse));
   return teile.length ? teile : [""];
 }
+
+// ---------- Ausschnitte ----------
+// Beim Schreiben wird nur der Fleck neu gezeichnet, der sich ändert.
+// Ausschnitt: { x0, y0, x1, y1 } in Seiteneinheiten; null = leer.
+
+export function boxVereinen(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
+}
+
+export function boxSchneidet(a, b) {
+  return Boolean(a && b) && a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+}
+
+// Ausschnitt um die Punkte ab Punkt Nr. `ab`, mit Rand.
+export function punkteBox(punkte, rand = 0, ab = 0) {
+  let box = null;
+  for (let i = Math.max(0, ab) * 2; i + 1 < punkte.length; i += 2) {
+    const x = punkte[i];
+    const y = punkte[i + 1];
+    if (!box) box = { x0: x, y0: y, x1: x, y1: y };
+    else {
+      if (x < box.x0) box.x0 = x;
+      else if (x > box.x1) box.x1 = x;
+      if (y < box.y0) box.y0 = y;
+      else if (y > box.y1) box.y1 = y;
+    }
+  }
+  return box && { x0: box.x0 - rand, y0: box.y0 - rand, x1: box.x1 + rand, y1: box.y1 + rand };
+}
+
+export function strichBox(strich, ab = 0) {
+  return punkteBox(strich.punkte, strichBreite(strich) / 2 + 2, ab);
+}

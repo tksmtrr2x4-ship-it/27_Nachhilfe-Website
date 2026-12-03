@@ -656,7 +656,10 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
   const leisteZeigen = leisteSichtbar || tafelAn || !fernDa || einlassOffen || auflegenMenue;
 
   return (
-    <div className="relative h-[100dvh] overflow-hidden bg-black text-white" style={{ colorScheme: "only light" }}>
+    <div
+      className={`relative h-[100dvh] overflow-hidden bg-black text-white ${tafelAn ? "select-none [-webkit-touch-callout:none] [-webkit-user-select:none]" : ""}`}
+      style={{ colorScheme: "only light" }}
+    >
       {/* Das Tafel-Gerät spielt keinen Ton ab (sonst hallt es). */}
       <FernTon ref={tonRef} stream={nurTafel ? null : fern} onBlockiert={setTonBlockiert} />
 

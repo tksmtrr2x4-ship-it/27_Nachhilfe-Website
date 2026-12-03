@@ -5,15 +5,19 @@ import {
   FARBEN,
   MARKER_DECKKRAFT,
   STAERKEN,
+  boxSchneidet,
+  boxVereinen,
   farbwert,
   fuegePunktHinzu,
   getroffeneStriche,
   leereSeite,
   neueId,
+  strichBox,
   strichBreite,
   stuecke,
   zeichnePfad,
 } from "@/components/raum/tafelModell";
+import { RUHE_LEISTE_MS, beruehrungIgnorieren, istGeste, strichNachholen } from "@/components/raum/stiftSchutz";
 import { dateiZuSeiten } from "@/components/raum/einfuegen";
 import { pdfWeitergeben, tafelAlsPdf } from "@/components/raum/tafelExport";
 import { tafelLaden, tafelLoeschen, tafelSpeichern } from "@/components/raum/speicher";
@@ -24,12 +28,20 @@ import { tafelLaden, tafelLoeschen, tafelSpeichern } from "@/components/raum/spe
 // Goodnotes.
 //
 // Flüssig auf dem iPad:
-//   - zwei Ebenen: fertige Striche (wird nur bei Bedarf neu gezeichnet) und
-//     der Strich, der gerade entsteht (jeder Frame)
-//   - alle Zwischenpunkte des Pencils (getCoalescedEvents)
+//   - zwei Ebenen: fertige Striche und der Strich, der gerade entsteht. Neu
+//     gezeichnet wird nur der Fleck, der sich ändert; ein fertiger Strich wird
+//     auf die untere Ebene dazugemalt. Vorher malte jeder Strich (und jede
+//     Änderung im Raum) alles neu – der nächste Strich begann dann zu spät.
+//   - alle Zwischenpunkte des Pencils (getCoalescedEvents) und ein kurzes
+//     vorhergesagtes Stück (getPredictedEvents), das beim nächsten Bild
+//     wieder verschwindet – so hängt die Linie der Spitze nicht nach
+//   - Berührungen auf dem Blatt gehören nur der Tafel (touchstart/touchmove
+//     mit preventDefault): sonst schaltet sich auf dem iPad „Kritzeln“ oder
+//     die Textauswahl ein und der Strich reißt ab
 //   - sobald ein Pencil im Spiel ist, zeichnet nur noch der Pencil; ein
 //     einzelner Finger tut dann nichts (Handballen!), zwei Finger verschieben
-//     und zoomen; solange der Pencil aufliegt, zählt keine Berührung
+//     und zoomen. Handballen-Schutz: components/raum/stiftSchutz.js
+//   - gespeichert wird in Schreibpausen
 //   - Vollbild: nur das Blatt und eine kleine Leiste oben
 //   - Zoom (zwei Finger, ⌘/Strg + Mausrad, Knöpfe) und Laserpointer, den
 //     alle sehen und der nicht gespeichert wird
@@ -45,6 +57,8 @@ const WERKZEUGE = [
   ["radierer", "Radierer"],
   ["laser", "Laserpointer"],
 ];
+
+const uhr = () => Date.now();
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 4;
@@ -171,6 +185,9 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   const eigenerStrich = useRef(null);
   const ungesendet = useRef(0);
   const stiftGesehen = useRef(false);
+  const stiftUnten = useRef(false);
+  const letzterStift = useRef(0); // Zeitpunkt des letzten Stift-Ereignisses (auch Schweben)
+  const vorhersage = useRef([]); // vorhergesagte Punkte des eigenen Strichs
   const rueckgaengig = useRef([]);
   const wiederholen = useRef([]);
   const bildTeile = useRef(new Map());
@@ -189,15 +206,39 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
 
   // ---------- Speichern auf dem Gerät ----------
   const speicherTimer = useRef(null);
+  const speichernJetzt = useRef(null);
   const merken = useCallback(() => {
     clearTimeout(speicherTimer.current);
-    speicherTimer.current = setTimeout(() => {
+    const speichern = () => {
+      clearTimeout(speicherTimer.current);
+      speicherTimer.current = null;
       // Nicht freigegebene Unterlagen bleiben nicht auf dem Gerät des Gasts
       // (Jill schickt sie beim Wiederverbinden ohnehin neu).
       const seiten = seitenRef.current.map((s) => (darfMit(s) ? s : { ...s, hg: s.hg ? { ...s.hg, url: null } : null }));
       tafelSpeichern(speicherSchluessel, { seiten, aktuelle: aktuelleRef.current, gastDarf });
-    }, 800);
+    };
+    // Speichern kopiert alle Seitenbilder und stockt dabei kurz: erst, wenn
+    // der Stift eine Weile ruht.
+    const wennRuhig = () => {
+      if (eigenerStrich.current || Date.now() - letzterStift.current < 1500) speicherTimer.current = setTimeout(wennRuhig, 600);
+      else speichern();
+    };
+    speichernJetzt.current = speichern;
+    speicherTimer.current = setTimeout(wennRuhig, 800);
   }, [speicherSchluessel, gastDarf, darfMit]);
+
+  // Seite wird verlassen: Ausstehendes sofort sichern.
+  useEffect(() => {
+    const sichern = () => {
+      if (document.visibilityState === "hidden" && speicherTimer.current) speichernJetzt.current?.();
+    };
+    document.addEventListener("visibilitychange", sichern);
+    window.addEventListener("pagehide", sichern);
+    return () => {
+      document.removeEventListener("visibilitychange", sichern);
+      window.removeEventListener("pagehide", sichern);
+    };
+  }, []);
 
   useEffect(() => {
     let aktiv = true;
@@ -285,7 +326,7 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   const fremdBis = useRef(0);
   const lokalerWechsel = useRef(false);
   const massRef = useRef(mass);
-  useEffect(() => {
+  useLayoutEffect(() => {
     massRef.current = mass;
   }, [mass]);
 
@@ -347,26 +388,52 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     ctx.restore();
   }, []);
 
-  const vorbereiten = useCallback(
-    (canvas) => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXEL / Math.max(1, mass.b * mass.h)));
-      const w = Math.round(mass.b * dpr);
-      const h = Math.round(mass.h * dpr);
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
-      }
-      // Bewusst ohne „desynchronized“: Chrome macht die Fläche damit auf
-      // manchen Geräten undurchsichtig schwarz (Oktober 2026 beim Gast so
-      // gesehen). Safari kennt den Modus ohnehin nicht.
-      const ctx = canvas.getContext("2d", { alpha: true });
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      ctx.setTransform(mass.faktor * dpr, 0, 0, mass.faktor * dpr, 0, 0);
-      return ctx;
-    },
-    [mass]
-  );
+  // Alle Zeichenfunktionen lesen das Maß aus massRef – so malt auch ein schon
+  // angemeldetes Bild nie mit veralteter Größe.
+  const aufloesung = () => {
+    const { b, h } = massRef.current;
+    const dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXEL / Math.max(1, b * h)));
+    return { dpr, w: Math.round(b * dpr), h: Math.round(h * dpr), f: massRef.current.faktor * dpr };
+  };
+
+  const vorbereiten = useCallback((canvas) => {
+    const { w, h, f } = aufloesung();
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    // Bewusst ohne „desynchronized“: Chrome macht die Fläche damit auf
+    // manchen Geräten undurchsichtig schwarz (Oktober 2026 beim Gast so
+    // gesehen). Safari kennt den Modus ohnehin nicht.
+    const ctx = canvas.getContext("2d", { alpha: true });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.setTransform(f, 0, 0, f, 0, 0);
+    return ctx;
+  }, []);
+
+  // Nur einen Ausschnitt leeren und darin zeichnen. null: Die Fläche hat noch
+  // eine andere Größe – dann muss alles neu.
+  const imAusschnitt = useCallback((canvas, box, zeichnen) => {
+    const { w, h, f } = aufloesung();
+    if (canvas.width !== w || canvas.height !== h) return null;
+    const ctx = canvas.getContext("2d", { alpha: true });
+    const x0 = Math.max(0, Math.floor(box.x0 * f) - 1);
+    const y0 = Math.max(0, Math.floor(box.y0 * f) - 1);
+    const x1 = Math.min(w, Math.ceil(box.x1 * f) + 1);
+    const y1 = Math.min(h, Math.ceil(box.y1 * f) + 1);
+    if (x1 <= x0 || y1 <= y0) return true;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    ctx.clip();
+    ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.setTransform(f, 0, 0, f, 0, 0);
+    zeichnen(ctx);
+    ctx.restore();
+    return true;
+  }, []);
 
   const basisZeichnen = useCallback(() => {
     if (!basis.current) return;
@@ -374,22 +441,93 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     for (const s of seite().striche) strichZeichnen(ctx, s);
   }, [vorbereiten, strichZeichnen]);
 
+  // Einen fertigen Strich dazumalen, ohne die übrigen anzufassen.
+  const basisDazu = useCallback(
+    (s) => {
+      if (!basis.current || s.seiteId !== seite().id) return;
+      const { w, h, f } = aufloesung();
+      if (basis.current.width !== w || basis.current.height !== h) {
+        basisZeichnen();
+        return;
+      }
+      const ctx = basis.current.getContext("2d", { alpha: true });
+      ctx.setTransform(f, 0, 0, f, 0, 0);
+      strichZeichnen(ctx, s);
+    },
+    [basisZeichnen, strichZeichnen]
+  );
+
+  // Nach dem Radieren: nur dort neu, wo Striche fehlen.
+  const basisOhne = useCallback(
+    (weg) => {
+      if (!basis.current) return;
+      let box = null;
+      for (const s of weg) box = boxVereinen(box, strichBox(s));
+      if (!box) return;
+      const ok = imAusschnitt(basis.current, box, (ctx) => {
+        for (const s of seite().striche) if (boxSchneidet(strichBox(s), box)) strichZeichnen(ctx, s);
+      });
+      if (!ok) basisZeichnen();
+    },
+    [basisZeichnen, imAusschnitt, strichZeichnen]
+  );
+
+  // Was auf der oberen Ebene schon steht: Strich → { n: Punkte, schwanz: Ausschnitt }
+  const liveStand = useRef(new Map());
+  const liveSchmutz = useRef(null); // Ausschnitt entfernter Striche
+  const liveAlles = useRef(true);
+
+  const mitVorhersage = (s) =>
+    s === eigenerStrich.current && vorhersage.current.length ? { ...s, punkte: s.punkte.concat(vorhersage.current) } : s;
+
   const liveZeichnen = useCallback(() => {
     frame.current = 0;
     if (!live.current) return;
-    const ctx = vorbereiten(live.current);
     const sid = seite().id;
-    for (const s of laufende.current.values()) if (s.seiteId === sid) strichZeichnen(ctx, s);
-  }, [vorbereiten, strichZeichnen]);
+    const striche = [...laufende.current.values()].filter((s) => s.seiteId === sid);
+    let box = liveSchmutz.current;
+    liveSchmutz.current = null;
+    for (const s of striche) {
+      const alt = liveStand.current.get(s.id) || { n: 0, schwanz: null };
+      const n = s.punkte.length / 2;
+      const mit = mitVorhersage(s);
+      // Das letzte Stück ist noch im Fluss (Rundung, Vorhersage) – ab drei
+      // Punkten davor neu.
+      box = boxVereinen(box, boxVereinen(alt.schwanz, strichBox(mit, alt.n - 3)));
+      liveStand.current.set(s.id, { n, schwanz: strichBox(mit, n - 3) });
+    }
+    if (!liveAlles.current) {
+      if (!box) return;
+      const ok = imAusschnitt(live.current, box, (ctx) => {
+        for (const s of striche) strichZeichnen(ctx, mitVorhersage(s));
+      });
+      if (ok) return;
+    }
+    liveAlles.current = false;
+    const ctx = vorbereiten(live.current);
+    for (const s of striche) strichZeichnen(ctx, mitVorhersage(s));
+  }, [imAusschnitt, vorbereiten, strichZeichnen]);
 
   const bald = useCallback(() => {
     if (!frame.current) frame.current = requestAnimationFrame(liveZeichnen);
   }, [liveZeichnen]);
 
+  // Strich von der oberen Ebene nehmen (fertig oder verworfen).
+  const liveWeg = useCallback((id) => {
+    const s = laufende.current.get(id);
+    laufende.current.delete(id);
+    const stand = liveStand.current.get(id);
+    liveStand.current.delete(id);
+    if (s) liveSchmutz.current = boxVereinen(liveSchmutz.current, boxVereinen(strichBox(s), stand?.schwanz));
+  }, []);
+
+  // Alles neu nur bei neuer Größe oder anderem Inhalt – nicht bei jeder
+  // Änderung irgendwo im Raum.
   useLayoutEffect(() => {
+    liveAlles.current = true;
     basisZeichnen();
     liveZeichnen();
-  });
+  }, [basisZeichnen, liveZeichnen, mass, ansicht]);
 
   // ---------- Vollbild ----------
   // Nur das Blatt: Die Tafel legt sich über den ganzen Raum (auch dort, wo der
@@ -572,9 +710,11 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   });
 
   // ---------- Eingabe ----------
-  function punktAus(e) {
-    const r = live.current.getBoundingClientRect();
-    return [(e.clientX - r.left) / mass.faktor, (e.clientY - r.top) / mass.faktor];
+  // Lage des Blatts: einmal je Ereignis messen, nicht je Zwischenpunkt.
+  function punktAus(e, r) {
+    const lage = r || live.current.getBoundingClientRect();
+    const f = massRef.current.faktor;
+    return [(e.clientX - lage.left) / f, (e.clientY - lage.top) / f];
   }
 
   function radieren(x, y) {
@@ -586,7 +726,7 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     for (const st of weg) rueckgaengig.current.push({ art: "weg", seiteId: s.id, strich: st });
     wiederholen.current = [];
     senden({ t: "weg", seiteId: s.id, ids });
-    basisZeichnen();
+    basisOhne(weg);
     merken();
   }
 
@@ -597,7 +737,6 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   // zeichnet ein Finger auf dem Blatt, daneben verschiebt er.
   const finger = useRef(new Map()); // pointerId → { x, y }
   const geste = useRef(null); // { a, b, abstand, zoom }
-  const stiftUnten = useRef(false);
   const gesteFrame = useRef(0);
 
   function aufBlatt(e) {
@@ -612,7 +751,8 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     eigenerStrich.current = null;
     if (s.laser) laserAus();
     else if (!s.radierer) {
-      laufende.current.delete(s.id);
+      vorhersage.current = [];
+      liveWeg(s.id);
       senden({ t: "s-abbruch", id: s.id });
       bald();
     }
@@ -631,6 +771,12 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
       const a = finger.current.get(g?.a);
       const b = finger.current.get(g?.b);
       if (!g || !a || !b) return;
+      if (!g.scharf) {
+        // Aufliegende Hand: zwei Punkte, die sich kaum bewegen.
+        if (!istGeste(a, b)) return;
+        g.scharf = true;
+        g.abstand = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      }
       const abstand = Math.hypot(a.x - b.x, a.y - b.y) || 1;
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
@@ -671,6 +817,7 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     }
     const s = { id: neueId(), werkzeug, farbe: werkzeug === "marker" && farbe === "schwarz" ? "gelb" : farbe, breite: staerke, punkte: [], von: rolle, seiteId: seite().id };
     fuegePunktHinzu(s.punkte, x, y, 0);
+    vorhersage.current = [];
     eigenerStrich.current = { ...s, pointerId: e.pointerId };
     laufende.current.set(s.id, eigenerStrich.current);
     ungesendet.current = 0;
@@ -678,9 +825,20 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
     bald();
   }
 
+  function stiftMerken() {
+    letzterStift.current = uhr();
+    if (stiftGesehen.current) return;
+    stiftGesehen.current = true;
+    try {
+      localStorage.setItem("tafel_stift", "1");
+    } catch {
+      // gilt dann nur bis zum Neuladen
+    }
+  }
+
   function beiDruck(e) {
     if (e.pointerType === "pen") {
-      stiftGesehen.current = true;
+      stiftMerken();
       stiftUnten.current = true;
       // Handballen lag vielleicht schon: Fingergesten und -striche beenden.
       geste.current = null;
@@ -690,12 +848,14 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
       return;
     }
     if (e.pointerType === "touch") {
-      if (stiftUnten.current) return;
+      if (beruehrungIgnorieren({ stiftUnten: stiftUnten.current, letzterStift: letzterStift.current, jetzt: uhr() })) return;
       finger.current.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
       huelle.current?.setPointerCapture?.(e.pointerId);
       if (finger.current.size >= 2) {
         strichVerwerfen();
-        gesteStarten();
+        // Drei und mehr Punkte sind eine aufgelegte Hand, keine Geste.
+        if (finger.current.size === 2) gesteStarten();
+        else geste.current = null;
         return;
       }
       if (stiftGesehen.current) return; // ein Finger tut nichts – nur der Pencil zeichnet
@@ -725,16 +885,32 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
         return;
       }
     }
+    if (e.pointerType === "pen") {
+      stiftMerken(); // auch beim Schweben über dem Glas
+      if (darf && strichNachholen({ stiftUnten: stiftUnten.current, hatStrich: Boolean(eigenerStrich.current), druck: e.pressure, knoepfe: e.buttons }) && aufBlatt(e)) {
+        stiftUnten.current = true;
+        zeichnenBeginnen(e);
+      }
+    }
     const s = eigenerStrich.current;
     if (!s || s.pointerId !== e.pointerId) return;
-    const ereignisse = e.getCoalescedEvents?.() || [e];
+    const lage = live.current.getBoundingClientRect();
+    const ereignisse = e.nativeEvent?.getCoalescedEvents?.() || e.getCoalescedEvents?.() || [];
     for (const ev of ereignisse.length ? ereignisse : [e]) {
-      const [x, y] = punktAus(ev);
+      const [x, y] = punktAus(ev, lage);
       if (s.laser) laserBewegen(x, y);
       else if (s.radierer) radieren(x, y);
       else fuegePunktHinzu(s.punkte, x, y);
     }
     if (!s.radierer && !s.laser) {
+      // Vorhergesagtes Stück: nur gezeigt, nie gespeichert oder gesendet.
+      vorhersage.current = [];
+      if (e.pointerType === "pen") {
+        for (const ev of (e.nativeEvent?.getPredictedEvents?.() || []).slice(0, 3)) {
+          if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) > 30) break;
+          vorhersage.current.push(...punktAus(ev, lage));
+        }
+      }
       // neue Punkte gebündelt hinterher
       if (s.punkte.length - ungesendet.current >= 8) {
         senden({ t: "s-punkte", id: s.id, p: s.punkte.slice(ungesendet.current) });
@@ -745,7 +921,10 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   }
 
   function beiEnde(e) {
-    if (e.pointerType === "pen") stiftUnten.current = false;
+    if (e.pointerType === "pen") {
+      stiftUnten.current = false;
+      letzterStift.current = uhr();
+    }
     if (e.pointerType === "touch") {
       finger.current.delete(e.pointerId);
       if (geste.current && (geste.current.a === e.pointerId || geste.current.b === e.pointerId)) {
@@ -762,19 +941,69 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
       return;
     }
     if (s.radierer) return;
+    vorhersage.current = [];
+    // Die Stelle, an der abgehoben wurde, gehört noch dazu.
+    if (e.type === "pointerup") fuegePunktHinzu(s.punkte, ...punktAus(e));
     const { pointerId: _p, ...strich } = s;
-    laufende.current.delete(s.id);
+    liveWeg(s.id);
     const ziel = seitenRef.current.find((x) => x.id === strich.seiteId);
     if (ziel && strich.punkte.length) {
       ziel.striche.push(strich);
       rueckgaengig.current.push({ art: "neu", seiteId: ziel.id, strich });
       wiederholen.current = [];
+      basisDazu(strich);
       senden({ t: "s-ende", s: strich });
       merken();
     }
-    basisZeichnen();
     bald();
   }
+
+  // Pencil auf diesem Gerät bekannt? Dann zeichnet die Hand auch beim ersten
+  // Auflegen nicht.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("tafel_stift") === "1") stiftGesehen.current = true;
+    } catch {
+      // egal
+    }
+  }, []);
+
+  // Auf dem Blatt gehören Berührungen allein der Tafel. Ohne dieses
+  // preventDefault (nicht-passiv, deshalb nicht über React) nimmt das iPad den
+  // Stift für „Kritzeln“, Textauswahl oder Lupe und bricht den Strich ab.
+  useEffect(() => {
+    const el = huelle.current;
+    if (!el) return undefined;
+    const nurTafel = (e) => e.cancelable && e.preventDefault();
+    const arten = ["touchstart", "touchmove", "touchend", "gesturestart"];
+    for (const a of arten) el.addEventListener(a, nurTafel, { passive: false });
+    return () => {
+      for (const a of arten) el.removeEventListener(a, nurTafel);
+    };
+  }, []);
+
+  // Während des Schreibens drückt der Handballen auch keine Knöpfe neben dem
+  // Blatt und wählt nirgends im Raum Text aus.
+  useEffect(() => {
+    const schuetzt = () =>
+      beruehrungIgnorieren({ stiftUnten: stiftUnten.current, letzterStift: letzterStift.current, jetzt: uhr(), ruhe: RUHE_LEISTE_MS });
+    const hand = (e) => {
+      if (!schuetzt() || huelle.current?.contains(e.target)) return;
+      if ([...e.changedTouches].some((t) => t.touchType === "stylus")) return; // der Stift darf tippen
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+    };
+    const auswahl = (e) => {
+      if (e.target?.closest?.("input, textarea")) return;
+      if (stiftUnten.current || schuetzt() || wurzel.current?.contains(e.target)) e.preventDefault();
+    };
+    document.addEventListener("touchstart", hand, { capture: true, passive: false });
+    document.addEventListener("selectstart", auswahl, true);
+    return () => {
+      document.removeEventListener("touchstart", hand, { capture: true });
+      document.removeEventListener("selectstart", auswahl, true);
+    };
+  }, []);
 
   // ---------- Laserpointer ----------
   // Ein roter Punkt mit kurzer Spur, für alle sichtbar, nicht gespeichert.
@@ -956,7 +1185,7 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
         else laserZeigen(v, n.seiteId, Number(n.x) || 0, Number(n.y) || 0);
         return;
       } else if (n.t === "s-abbruch") {
-        laufende.current.delete(n.id);
+        liveWeg(n.id);
         bald();
         return;
       } else if (n.t === "s-start") {
@@ -971,12 +1200,24 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
         }
         return;
       } else if (n.t === "s-ende") {
-        laufende.current.delete(n.s.id);
+        liveWeg(n.s.id);
         const s = finde(n.s.seiteId);
-        if (s && !s.striche.some((x) => x.id === n.s.id)) s.striche.push(n.s);
+        if (s && !s.striche.some((x) => x.id === n.s.id)) {
+          s.striche.push(n.s);
+          basisDazu(n.s);
+        }
+        bald();
+        merken();
+        return;
       } else if (n.t === "weg") {
         const s = finde(n.seiteId);
-        if (s) s.striche = s.striche.filter((x) => !n.ids.includes(x.id));
+        if (s) {
+          const weg = s.striche.filter((x) => n.ids.includes(x.id));
+          s.striche = s.striche.filter((x) => !n.ids.includes(x.id));
+          if (s.id === seite().id) basisOhne(weg);
+        }
+        merken();
+        return;
       } else if (n.t === "freigabe" && vonHost) {
         setGastDarfState(Boolean(n.darf));
         onGastDarf?.(Boolean(n.darf));
@@ -1026,7 +1267,7 @@ export default function Tafel({ ref, rolle, speicherSchluessel, titel, onSenden,
   return (
     <div
       ref={wurzel}
-      className={vollbild ? "fixed inset-0 z-[80] flex flex-col" : "flex h-full min-h-0 flex-col"}
+      className={`select-none [-webkit-touch-callout:none] [-webkit-user-select:none] ${vollbild ? "fixed inset-0 z-[80] flex flex-col" : "flex h-full min-h-0 flex-col"}`}
       style={vollbild ? { background: "#e6e6e3" } : undefined}
     >
       {/* Vollbild: nur das Blatt und eine kleine Leiste oben (weit weg vom

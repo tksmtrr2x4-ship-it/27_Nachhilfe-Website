@@ -6,6 +6,7 @@ import InstallApp from "@/components/admin/InstallApp";
 import { AdminProvider } from "@/components/admin/shell/AdminContext";
 import { DialogProvider } from "@/components/admin/ui/ConfirmDialog";
 import AdminShell from "@/components/admin/shell/AdminShell";
+import { anApp, inApp } from "@/lib/admin/app";
 
 // Anmeldung:
 //   bekanntes Gerät → Passkey allein (Face ID, Touch ID, USB-Schlüssel)
@@ -60,6 +61,11 @@ export default function AdminGate({ children, logo = null }) {
   }, []);
 
   useEffect(() => {
+    // In der Apple-App meldet sich die App selbst an (Passkey über Safari).
+    if (ready && !token && inApp()) {
+      anApp({ art: "abgemeldet" });
+      return;
+    }
     if (ready && !token && !pending) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       askMode();
@@ -169,10 +175,11 @@ export default function AdminGate({ children, logo = null }) {
     }
     setToken("");
     setMode(null);
+    anApp({ art: "abgemeldet" });
     fetch("/api/admin/auth", { method: "DELETE", headers: { "x-admin-session": current } }).catch(() => {});
   }, [token]);
 
-  if (!ready) {
+  if (!ready || (!token && inApp())) {
     return <div className="cockpit min-h-screen" aria-busy="true" />;
   }
 

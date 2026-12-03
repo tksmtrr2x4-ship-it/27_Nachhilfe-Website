@@ -117,20 +117,20 @@ Optional: `INVOICE_TAX_NUMBER`, `INVOICE_VAT_ID`, `INVOICE_BIC`,
 `INVOICE_PAYMENT_TERM_DAYS` (14), `INVOICE_STORAGE_PATH` (`data/invoices`).
 
 > **Steuerangaben:** `INVOICE_TAX_NUMBER` und `INVOICE_VAT_ID` sind optional.
-> Seit 01.10.2026 ist im Betrieb die vom Finanzamt vergebene **Steuernummer**
-> hinterlegt (`INVOICE_TAX_NUMBER` in `/etc/lernsprung/.env.production`, nicht
-> im Repo); die USt-IdNr bleibt leer (Kleinunternehmer, § 19 UStG). Die
-> Steuernummer steht auf jeder **neu** ausgestellten Rechnung und Stornorechnung
-> (PDF-Fußzeile, E-Rechnungs-XML als BT-32 und BT-29) sowie auf der Quittung.
-> Bereits ausgestellte Rechnungen bleiben unverändert (GoBD) und tragen sie
-> nicht. Die persönliche **Steuer-Identifikationsnummer
+> Seit 03.12.2026 ist im Betrieb **keine** Steuernummer mehr hinterlegt (auf
+> Wunsch gelöscht; sie stand vom 01.10. bis 03.12.2026 auf neuen Belegen).
+> Bereits ausgestellte Rechnungen bleiben unverändert (GoBD). Rechnungen bis
+> 250 € brauchen sie nicht (§ 33 UStDV). Für Rechnungen über 250 € verlangt
+> § 34a Nr. 2 UStDV auch von Kleinunternehmern Steuernummer, USt-IdNr oder
+> Kleinunternehmer-IdNr – dann genügt es, die Variable wieder zu setzen. Das
+> E-Rechnungs-XML erfüllt ohne sie die Regel BR-E-02 nicht.
+> Die persönliche **Steuer-Identifikationsnummer
 > nach § 139b AO (11 Ziffern)** darf in keiner dieser Variablen stehen – sie
 > ist ein lebenslanges Personenkennzeichen ausschließlich für den Verkehr mit
 > Finanzbehörden, ist nach § 14 Abs. 4 UStG kein zulässiger Rechnungsbestand-
 > teil und gehört nach § 5 Abs. 1 Nr. 6 DDG auch nicht ins Impressum. Eine
-> elfstellige Zahl in `INVOICE_TAX_NUMBER` wird deshalb **erkannt und
-> ignoriert** (`isSteuerId` in `lib/invoicing/config.js`); der Admin-Bereich
-> meldet das im Banner. Sind beide Variablen leer, entfällt die Steuerzeile in
+> elfstellige Zahl in `INVOICE_TAX_NUMBER` wird deshalb erkannt und
+> nicht verwendet (`isSteuerId` in `lib/invoicing/config.js`). Sind beide Variablen leer, entfällt die Steuerzeile in
 > der PDF-Fußzeile und die Gruppe `cac:PartyTaxScheme` im XML vollständig.
 > Die Steuernummer gehört nicht ins Impressum – dort verlangt § 5 DDG nur eine
 > USt-IdNr, soweit eine vergeben ist.

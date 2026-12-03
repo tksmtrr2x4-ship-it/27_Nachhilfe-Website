@@ -1,4 +1,5 @@
 import { doorCookie, doorCookieValue, gateActive } from "@/lib/auth/gate";
+import { AUFGABE_FORM } from "@/lib/auth/appCodes";
 import { claimInvite, permanentCodeEnabled } from "@/lib/auth/gateInvites";
 
 // Die Tür. Ein gültiger Code hier setzt den Tür-Keks und leitet in die
@@ -37,6 +38,10 @@ export async function GET(request, { params }) {
     (await claimInvite(given, { userAgent })) || (samePermanentCode(given) && (await permanentCodeEnabled()));
   if (!erlaubt) return notFound();
 
+  // Die Apple-App schickt ihre Anmelde-Aufgabe mit und will gleich dorthin.
+  const aufgabe = new URL(request.url || "/", "http://tor").searchParams.get("aufgabe") || "";
+  const ziel = AUFGABE_FORM.test(aufgabe) ? `/admin/app-verbinden?aufgabe=${aufgabe}` : "/admin";
+
   // Das Ziel steht bewusst relativ da. `new URL("/admin", request.url)" ergab
   // hier https://localhost:3000/admin: In einer Route-Handler-Funktion baut
   // Next.js request.url aus der eigenen Adresse, nicht aus dem Host-Kopf, den
@@ -44,6 +49,6 @@ export async function GET(request, { params }) {
   // aufgerufene Adresse auf und ist damit unabhängig von jeder Konfiguration.
   return new Response(null, {
     status: 307,
-    headers: { Location: "/admin", "Set-Cookie": doorCookie(doorCookieValue()) },
+    headers: { Location: ziel, "Set-Cookie": doorCookie(doorCookieValue()) },
   });
 }

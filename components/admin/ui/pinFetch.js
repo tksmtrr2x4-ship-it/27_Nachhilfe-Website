@@ -1,5 +1,7 @@
 "use client";
 
+import { anApp } from "@/lib/admin/app";
+
 // Ein Zugang zu den Admin-Schnittstellen. Vorher gab es vier verschiedene
 // Stellen, die den PIN-Header, das Auslesen des Dateinamens aus
 // Content-Disposition und den Popup-Trick beim Öffnen von PDFs je eigen
@@ -19,6 +21,8 @@ export async function fetchBlob(pin, url) {
 }
 
 export async function openProtectedFile(pin, url) {
+  // Apple-App: Datei laden und in der Vorschau des Systems zeigen.
+  if (anApp({ art: "ansehen" })) return downloadProtectedFile(pin, url, "Dokument.pdf");
   // Fenster sofort (synchron zum Klick) öffnen, sonst blockiert der Browser das Popup.
   const win = window.open("", "_blank");
   try {

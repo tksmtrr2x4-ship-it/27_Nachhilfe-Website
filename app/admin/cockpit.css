@@ -323,3 +323,31 @@
 .cockpit button {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* ── Apple-App (Mac, iPad, iPhone) ─────────────────────────────────────
+   Die App setzt <html data-ls-app="mac|ios">, bevor die Seite lädt. Leisten,
+   Titel und Hintergrund zeichnet sie selbst (Liquid Glass); hier fallen sie
+   deshalb weg. Im Browser ändert sich nichts. */
+html[data-ls-app],
+html[data-ls-app] body {
+  background: transparent !important;
+}
+html[data-ls-app] .cockpit::before,
+html[data-ls-app] .cockpit :is(.ck-huelle-leiste, .ck-huelle-tabs, .ck-huelle-kopf, .ck-huelle-install) {
+  display: none;
+}
+html[data-ls-app] .cockpit .ck-huelle-rahmen {
+  padding-left: 0;
+}
+html[data-ls-app] .cockpit .ck-inhalt {
+  padding-top: 0.75rem !important;
+  padding-bottom: 1.5rem;
+}
+html[data-ls-app="ios"] {
+  -webkit-text-size-adjust: 100%;
+}
+html[data-ls-app] .cockpit :is(a, button, label, summary) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}

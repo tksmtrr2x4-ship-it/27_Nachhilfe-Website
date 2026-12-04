@@ -111,6 +111,8 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
   const [qualitaet, setQualitaet] = useState("");
   const [vorraum, setVorraum] = useState(null);
   const [wartend, setWartend] = useState([]);
+  // Was Jill beim Schließen mitgibt, z. B. { rechnung: "gesendet" | "folgt" }
+  const [abschluss, setAbschluss] = useState(null);
 
   // peers: Map id → { id, rolle, aelter, pc, kanal, schnell, bilder, stream, anbieter }
   const zustand = useRef({ id: null, rolle: null, peers: new Map(), ice: null, kanalOffen: false });
@@ -401,6 +403,7 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
               // Jill hat den Raum am Ende der Stunde geschlossen.
               beendet = true;
               z.id = null;
+              setAbschluss(daten || {});
               alleSchliessen();
               setStatus("geschlossen");
             } else if (ereignis === "unterlagen") {
@@ -563,5 +566,5 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
     [token, ticket]
   );
 
-  return { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen };
+  return { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen, abschluss };
 }

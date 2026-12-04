@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useVerbindung } from "@/components/raum/useVerbindung";
 import Tafel from "@/components/raum/Tafel";
+import WarteMonster from "@/components/raum/WarteMonster";
 import Unterlagen from "@/components/raum/Unterlagen";
 import {
   unterlageFreigeben,
@@ -214,7 +215,19 @@ function EinlassWahl({ modus, onWahl }) {
 // Props aus dem Kommunikations-Tool (components/raum/Kommunikation.js):
 // ticketVorgabe (Host-Ticket), sofort ("voll" | "tafel": gleich beitreten),
 // onVerlassen (zurück zur Übersicht). einlass: "direkt" | "anfrage".
-export default function Raum({ token, titel, termin, gastName = "Gast", einlass = "direkt", ticketVorgabe = null, sofort = null, onVerlassen = null }) {
+// rechnungPerMail: kostenpflichtige Einzelstunde – der Gast erfährt am Ende,
+// dass die Rechnung per E-Mail kommt.
+export default function Raum({
+  token,
+  titel,
+  termin,
+  gastName = "Gast",
+  einlass = "direkt",
+  ticketVorgabe = null,
+  sofort = null,
+  onVerlassen = null,
+  rechnungPerMail = false,
+}) {
   const [ticket, setTicket] = useState(null);
   const [geprueft, setGeprueft] = useState(false);
   const [bereit, setBereit] = useState(false);
@@ -238,7 +251,10 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
   const [hinweis, setHinweis] = useState("");
   const [schliessenFrage, setSchliessenFrage] = useState(false);
   const [schliesst, setSchliesst] = useState(false);
-  const [geschlossen, setGeschlossen] = useState(null); // { geloescht }
+  const [geschlossen, setGeschlossen] = useState(null); // { geloescht, rechnung }
+  // Beim Beenden: Rechnung gleich ausstellen und senden? (nur Jill)
+  const [abrechnung, setAbrechnung] = useState(null); // { moeglich, betragCents, an }
+  const [rechnungSenden, setRechnungSenden] = useState(false);
   const tonRef = useRef(null);
   const [tonBlockiert, setTonBlockiert] = useState(false);
   function tonEinschalten() {
@@ -302,7 +318,7 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
     },
     [unterlagenHolen, ticket]
   );
-  const { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen } = useVerbindung({
+  const { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen, abschluss } = useVerbindung({
     token,
     ticket,
     lokal,
@@ -384,14 +400,31 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
     }
   }
 
+  // Beim Öffnen der Frage „Stunde beenden“: Lässt sich gleich abrechnen?
+  useEffect(() => {
+    if (!schliessenFrage || !ticket) return undefined;
+    let aktiv = true;
+    fetch(`/api/raum/${token}/abrechnung`, { headers: { "x-raum-ticket": ticket }, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => aktiv && setAbrechnung(d))
+      .catch(() => null);
+    return () => {
+      aktiv = false;
+    };
+  }, [schliessenFrage, ticket, token]);
+
   async function raumSchliessen() {
     setSchliesst(true);
     try {
-      const res = await fetch(`/api/raum/${token}/schliessen`, { method: "POST", headers: ticket ? { "x-raum-ticket": ticket } : {} });
+      const res = await fetch(`/api/raum/${token}/schliessen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(ticket ? { "x-raum-ticket": ticket } : {}) },
+        body: JSON.stringify({ rechnung: Boolean(abrechnung?.moeglich && rechnungSenden) }),
+      });
       const daten = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(daten.error || "Der Raum ließ sich nicht schließen.");
       for (const t of lokal?.getTracks() || []) t.stop();
-      setGeschlossen({ geloescht: daten.geloescht || 0 });
+      setGeschlossen({ geloescht: daten.geloescht || 0, rechnung: daten.rechnung || null });
       setSchliessenFrage(false);
     } catch (err) {
       setHinweis(err.message);
@@ -587,19 +620,51 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
   );
 
   if (geschlossen || (bereit && status === "geschlossen")) {
+    const r = geschlossen?.rechnung;
+    const rechnungText = !r
+      ? null
+      : r.status === "gesendet"
+        ? `Rechnung ${r.nummer} ist an ${r.an} verschickt.`
+        : r.status === "ausgestellt"
+          ? `Rechnung ${r.nummer} ist ausgestellt, aber nicht verschickt (${r.fehler}). Bitte in der Verwaltung unter Rechnungen senden.`
+          : r.status === "entwurf"
+            ? `Die Rechnung liegt als Entwurf in der Verwaltung (${r.fehler}).`
+            : r.status === "fehler"
+              ? `Die Rechnung ließ sich nicht erstellen (${r.fehler}). Bitte in der Verwaltung nachholen.`
+              : "Für diese Stunde war keine Rechnung nötig.";
+    const gastRechnung =
+      abschluss?.rechnung === "gesendet"
+        ? "Die Rechnung für diese Stunde ist schon per E-Mail unterwegs."
+        : abschluss?.rechnung === "folgt" || rechnungPerMail
+          ? "Die Rechnung für diese Stunde erhalten Sie per E-Mail."
+          : "";
     return host || geschlossen
       ? endeSeite(
           "Raum geschlossen",
           geschlossen?.geloescht
             ? `${geschlossen.geloescht === 1 ? "Eine Unterlage wurde" : `${geschlossen.geloescht} Unterlagen wurden`} vom Server gelöscht. Niemand kommt mehr in den Raum.`
             : "Niemand kommt mehr in den Raum. Über die Verwaltung lässt er sich wieder öffnen.",
-          onVerlassen ? (
-            <button type="button" onClick={onVerlassen} className="mt-8 rounded-full bg-white/15 px-6 py-3 text-[15px] font-semibold">
-              Zur Übersicht
-            </button>
-          ) : null
+          <>
+            {rechnungText ? (
+              <p
+                className="mx-auto mt-5 max-w-sm rounded-2xl px-4 py-3 text-[14px] leading-snug"
+                style={{ background: r?.status === "gesendet" || r?.status === "nicht-noetig" ? "rgba(52,199,89,.16)" : "rgba(255,159,10,.18)" }}
+              >
+                {rechnungText}
+              </p>
+            ) : null}
+            {onVerlassen ? (
+              <button type="button" onClick={onVerlassen} className="mt-8 rounded-full bg-white/15 px-6 py-3 text-[15px] font-semibold">
+                Zur Übersicht
+              </button>
+            ) : null}
+          </>
         )
-      : endeSeite("Diese Stunde ist beendet", "Jill hat den Raum geschlossen. Vielen Dank fürs Mitmachen – bis zum nächsten Mal!");
+      : endeSeite(
+          "Diese Stunde ist beendet",
+          "Jill hat den Raum geschlossen. Vielen Dank fürs Mitmachen – bis zum nächsten Mal!",
+          gastRechnung ? <p className="mx-auto mt-5 max-w-sm rounded-2xl bg-white/[0.1] px-4 py-3 text-[14px] leading-snug text-white/85">{gastRechnung}</p> : null
+        );
   }
   if (bereit && status === "abgelehnt") {
     return endeSeite("Kein Zutritt", "Jill hat die Anfrage gerade nicht angenommen. Bei Fragen melden Sie sich gern direkt bei ihr.");
@@ -620,6 +685,11 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
           <h1 className="mt-6 text-[30px] font-semibold leading-tight tracking-[-0.02em]">{titel}</h1>
           <p className="mt-1.5 text-[16px] text-white/60">{termin || "Lernsprung · Video"}</p>
           {verlassen ? <p className="mt-6 text-[15px] text-white/75">Sie haben den Raum verlassen.</p> : null}
+          {verlassen && !host && rechnungPerMail ? (
+            <p className="mx-auto mt-3 max-w-xs rounded-2xl bg-white/[0.1] px-4 py-3 text-[14px] leading-snug text-white/80">
+              Die Rechnung für diese Stunde erhalten Sie per E-Mail.
+            </p>
+          ) : null}
         </div>
         <div className="relative w-full max-w-sm">
           <button
@@ -657,7 +727,8 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
       <div className="relative h-[100dvh] overflow-hidden bg-black text-white" style={{ colorScheme: "only light" }}>
         <Video stream={lokal} gespiegelt className="absolute inset-0 h-full w-full opacity-70" platzhalter="Sie" gross />
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/10 to-black/70" />
-        <div className="absolute inset-x-0 top-0 flex justify-center px-4" style={{ paddingTop: "max(20px, env(safe-area-inset-top))" }}>
+        <WarteMonster />
+        <div className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-4">
           <div className={`${GLAS} w-full max-w-md rounded-[26px] px-5 py-4 text-center shadow-2xl`}>
             <p className="text-[17px] font-semibold">{vorraum === "anfrage" ? "Anfrage gesendet" : "Warten auf Jill"}</p>
             <p className="mt-1 text-[14px] leading-snug text-white/70">
@@ -924,6 +995,23 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
               </ul>
             ) : null}
             <p className="mt-3 text-[13px] text-white/55">Möchten Sie die Tafel behalten? Vorher in der Tafel „Als PDF“ sichern.</p>
+            {abrechnung?.moeglich ? (
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.08] px-4 py-3">
+                <input
+                  type="checkbox"
+                  checked={rechnungSenden}
+                  onChange={(e) => setRechnungSenden(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-[#34c759]"
+                />
+                <span className="min-w-0 text-[14px] leading-snug">
+                  <span className="block font-semibold">Rechnung gleich ausstellen und senden</span>
+                  <span className="block break-words text-white/60">
+                    {(abrechnung.betragCents / 100).toLocaleString("de-DE", { style: "currency", currency: "EUR" })} an {abrechnung.an}. Die Stunde wird als
+                    gehalten eingetragen.
+                  </span>
+                </span>
+              </label>
+            ) : null}
             <div className="mt-5 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setSchliessenFrage(false)} className="rounded-full bg-white/[0.16] px-4 py-3 text-[15px] font-semibold hover:bg-white/25">
                 Abbrechen
@@ -935,7 +1023,7 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
                 className="rounded-full px-4 py-3 text-[15px] font-semibold text-white disabled:opacity-60"
                 style={{ background: ROT }}
               >
-                {schliesst ? "Wird geschlossen …" : "Raum schließen"}
+                {schliesst ? (rechnungSenden && abrechnung?.moeglich ? "Rechnung wird gesendet …" : "Wird geschlossen …") : "Raum schließen"}
               </button>
             </div>
           </div>

@@ -15,7 +15,7 @@ import Picture from "@/components/Picture";
 // Die Bewegung selbst steht in app/globals.css (@keyframes lernsprung-mon-*),
 // damit der dortige Block für „prefers-reduced-motion" sie automatisch
 // abschaltet.
-const BILD = { src: "/monster.png", webp: "/monster.webp", avif: "/monster.avif", width: 640, height: 601 };
+export const BILD = { src: "/monster.png", webp: "/monster.webp", avif: "/monster.avif", width: 640, height: 601 };
 
 export const LAUNEN = ["lachen", "huepfen", "fussball", "hockey", "lernen"];
 

@@ -6,6 +6,7 @@ import MeetingPayGate from "@/components/MeetingPayGate";
 import Raum from "@/components/raum/Raum";
 import HostWeiche from "@/components/raum/HostWeiche";
 import { brauchtZahlungsschritt } from "@/lib/raum/zugang";
+import { abrechenbarNachStunde } from "@/lib/invoicing/nachStunde";
 
 // Öffentliche, aber nicht erratbare Seite (kein Login) für den
 // Online-Unterricht: Der lange Zufallstoken in der URL ist zugleich der
@@ -56,6 +57,11 @@ export default async function MeetingPage({ params }) {
           <p className="mt-3 text-white/75">
             Der Raum ist geschlossen, die Unterlagen sind vom Server gelöscht. Vielen Dank fürs Mitmachen – bis zum nächsten Mal!
           </p>
+          {booking.invoiceId || abrechenbarNachStunde(booking) ? (
+            <p className="mx-auto mt-5 max-w-sm rounded-2xl bg-white/[0.1] px-4 py-3 text-[14px] text-white/85">
+              Die Rechnung für diese Stunde erhalten Sie per E-Mail.
+            </p>
+          ) : null}
         </div>
       </div>
     );
@@ -117,5 +123,5 @@ export default async function MeetingPage({ params }) {
     );
   }
 
-  return <Raum token={booking.meetingToken} {...raum} />;
+  return <Raum token={booking.meetingToken} {...raum} rechnungPerMail={abrechenbarNachStunde(booking)} />;
 }

@@ -106,3 +106,24 @@ test("Bewusst gehen: sofort, ohne Nachfrist", () => {
   assert.equal(jill.anzahl("verlassen"), 1);
   assert.equal(gehen(T, "fremd", "gast"), false);
 });
+
+test("Rechnung nach der Stunde nur für offene, bezahlte Einzelstunden", async () => {
+  const { abrechenbarNachStunde, vorschauNachStunde } = await import("@/lib/invoicing/nachStunde");
+  const stunde = { status: "confirmed", parentEmail: "eltern@example.org", offerSnapshot: { type: "session", priceCents: 4500 }, requestedDate: "2026-12-05" };
+  assert.equal(abrechenbarNachStunde(stunde), true);
+  assert.deepEqual(vorschauNachStunde(stunde), { moeglich: true, betragCents: 4500, an: "eltern@example.org" });
+  for (const anders of [
+    { frei: true },
+    { offerSnapshot: { type: "package", priceCents: 30000 } },
+    { offerSnapshot: { type: "session", priceCents: 0 } },
+    { invoiceId: "x" },
+    { paymentLedgerEntryId: "x" },
+    { settledExternally: true },
+    { status: "cancelled" },
+    { status: "pending" },
+    { parentEmail: "" },
+  ]) {
+    assert.equal(abrechenbarNachStunde({ ...stunde, ...anders }), false, JSON.stringify(anders));
+  }
+  assert.equal(abrechenbarNachStunde(null), false);
+});

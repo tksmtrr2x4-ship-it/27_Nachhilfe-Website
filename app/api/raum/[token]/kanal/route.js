@@ -47,6 +47,8 @@ export async function GET(request, { params }) {
       eintrag = anmelden(token, t.rolle, senden, schliessen, geraet, {
         einlass: t.booking.raumEinlass || "direkt",
         name: String(t.booking.studentName || "Gast").split(" ")[0],
+        // Kennung der vorigen Verbindung: kurz weg gewesen, gleich weiter.
+        wunschId: String(request.headers.get("x-raum-id") || "").slice(0, 64),
       });
       // Hält die Verbindung durch nginx und Mobilfunk offen.
       ping = setInterval(() => senden("ping", {}), 15000);

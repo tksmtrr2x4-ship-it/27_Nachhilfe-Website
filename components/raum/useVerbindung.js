@@ -26,6 +26,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 //          (Jill entscheidet). wartend: für Jill die Anfragen [{ id, name }].
 // teilnehmer: [{ id, rolle, verbunden, stream }] – alle anderen Geräte
 //
+// Reißt der Ereigniskanal zum Server ab, bleiben die Verbindungen zu den
+// anderen Geräten bestehen: Beim Wiederverbinden schickt das Gerät seine
+// bisherige Kennung mit (x-raum-id), der Server hält den Platz 20 Sekunden
+// und liefert Verpasstes nach (lib/raum/hub.js). Früher wurde dabei alles
+// abgebaut – Ton weg, Tafel neu, und bei mehreren Abrissen hintereinander
+// kam manches nicht mehr an (4.12.2026).
+//
 // Rückrufe: onDaten(nachricht, { von, rolle }), onKanalOffen({ id, rolle, aelter }),
 // onEreignis(name, daten) für übrige Kanal-Ereignisse (z. B. „unterlagen“).
 
@@ -106,11 +113,22 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
   const [wartend, setWartend] = useState([]);
 
   // peers: Map id → { id, rolle, aelter, pc, kanal, schnell, bilder, stream, anbieter }
-  const zustand = useRef({ id: null, rolle: null, peers: new Map(), ice: null });
+  const zustand = useRef({ id: null, rolle: null, peers: new Map(), ice: null, kanalOffen: false });
+  // Eigene Kamera/Mikrofon über eine Referenz: Ändert sich der Stream, soll
+  // nicht die ganze Verbindung neu aufgebaut werden.
+  const lokalRef = useRef(lokal);
+  lokalRef.current = lokal;
   const rueckrufe = useRef({ onDaten, onKanalOffen, onEreignis });
   rueckrufe.current = { onDaten, onKanalOffen, onEreignis };
 
-  const kopf = useCallback(() => ({ ...(ticket ? { "x-raum-ticket": ticket } : {}), "x-raum-geraet": geraetKennung() }), [ticket]);
+  const kopf = useCallback(
+    () => ({
+      ...(ticket ? { "x-raum-ticket": ticket } : {}),
+      "x-raum-geraet": geraetKennung(),
+      ...(zustand.current.id ? { "x-raum-id": zustand.current.id } : {}),
+    }),
+    [ticket]
+  );
 
   const signal = useCallback(
     async (an, typ, daten) => {
@@ -171,6 +189,7 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
   // Antwortende Seite: eigene Kamera und Mikrofon in die angebotenen Kanäle.
   const spurenEinhaengen = useCallback(
     (pc) => {
+      const lokal = lokalRef.current;
       for (const track of lokal?.getTracks() || []) {
         const tr = pc.getTransceivers().find((t) => t.receiver.track?.kind === track.kind && !t.stopped);
         if (!tr) continue;
@@ -184,12 +203,13 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
         if (track.kind === "video") videoQualitaet(tr.sender);
       }
     },
-    [lokal]
+    []
   );
 
   const verbindungAnlegen = useCallback(
     (peer) => {
       const z = zustand.current;
+      const lokal = lokalRef.current;
       peerSchliessen(peer.id, { still: true });
       const anbieter = bieteIchAn({ id: z.id, rolle: z.rolle }, peer);
       const pc = new RTCPeerConnection({ iceServers: z.ice || [], bundlePolicy: "max-bundle" });
@@ -239,6 +259,7 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
         }
       };
       pc.onconnectionstatechange = () => {
+        p.seit = Date.now();
         if (pc.connectionState === "failed") {
           // Netz gewechselt o. Ä.: Wege neu suchen, ohne den Raum zu verlassen.
           // Neu anbieten darf nur die anbietende Seite – die andere bittet darum.
@@ -247,10 +268,23 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
         }
         melden();
       };
+      p.seit = Date.now();
       melden();
       return p;
     },
-    [lokal, peerSchliessen, signal, melden]
+    [peerSchliessen, signal, melden]
+  );
+
+  // Anbietende Seite: hängt die Aushandlung, das Angebot noch einmal schicken
+  // (Antwort ging verloren), sonst die Wege neu suchen.
+  const anstossen = useCallback(
+    (p) => {
+      const pc = p.pc;
+      if (!pc || pc.connectionState === "closed") return;
+      if (pc.signalingState === "have-local-offer" && pc.localDescription) signal(p.id, "beschreibung", pc.localDescription.toJSON());
+      else pc.restartIce();
+    },
+    [signal]
   );
 
   const beiSignal = useCallback(
@@ -270,7 +304,7 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
             await signal(von, "beschreibung", pc.localDescription?.toJSON());
           }
         } else if (typ === "neustart" && p.anbieter) {
-          pc.restartIce();
+          anstossen(p);
         } else if (typ === "kandidat") {
           await pc.addIceCandidate(daten || null).catch(() => null);
         }
@@ -278,7 +312,7 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
         // ein verpasster Schritt heilt sich über die nächste Aushandlung
       }
     },
-    [signal, spurenEinhaengen]
+    [signal, spurenEinhaengen, anstossen]
   );
 
   useEffect(() => {
@@ -329,14 +363,28 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
               setWartend(daten.wartend || []);
             } else if (ereignis === "hallo") {
               setVorraum(null);
-              setStatus((s) => (s === "vorraum" ? "warten" : s));
+              z.kanalOffen = true;
+              const anwesend = daten.anwesend || [];
+              if (daten.weiter && daten.id === z.id) {
+                // Nur kurz weg gewesen: Bestehende Verbindungen behalten,
+                // Fehlendes ergänzen, Gegangenes schließen.
+                const ids = new Set(anwesend.map((a) => a.id));
+                for (const id of [...z.peers.keys()]) if (!ids.has(id)) peerSchliessen(id, { still: true });
+                for (const a of anwesend) {
+                  const p = z.peers.get(a.id);
+                  if (!p || ["closed", "failed"].includes(p.pc?.connectionState)) verbindungAnlegen({ ...a, aelter: true });
+                }
+                setStatus((s) => (["vorraum", "unterbrochen", "verbinde"].includes(s) ? "warten" : s));
+                melden();
+                return;
+              }
               alleSchliessen();
               z.id = daten.id;
               z.rolle = daten.rolle;
               setRolle(daten.rolle);
               setStatus("warten");
               // Wer schon da ist, ist älter: von ihm kommt der Stand der Tafel.
-              for (const a of daten.anwesend || []) verbindungAnlegen({ ...a, aelter: true });
+              for (const a of anwesend) verbindungAnlegen({ ...a, aelter: true });
               melden();
             } else if (ereignis === "beigetreten") {
               verbindungAnlegen({ id: daten.id, rolle: daten.rolle, aelter: false });
@@ -346,11 +394,13 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
               beiSignal(daten);
             } else if (ereignis === "ersetzt") {
               beendet = true;
+              z.id = null;
               alleSchliessen();
               setStatus("ersetzt");
             } else if (ereignis === "geschlossen") {
               // Jill hat den Raum am Ende der Stunde geschlossen.
               beendet = true;
+              z.id = null;
               alleSchliessen();
               setStatus("geschlossen");
             } else if (ereignis === "unterlagen") {
@@ -361,22 +411,58 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
       } catch {
         // Verbindung zum Server weg – gleich noch einmal
       }
+      zustand.current.kanalOffen = false;
       if (beendet) return;
-      zustand.current.id = null;
-      setStatus((s) => (s === "verbunden" ? "unterbrochen" : s === "fehler" ? s : "verbinde"));
+      // Die Kennung bleibt: Damit nimmt der Server das Gerät gleich wieder auf.
+      // Laufen Bild und Ton noch direkt, bleibt die Anzeige „verbunden“.
+      const nochDa = [...zustand.current.peers.values()].some((p) => p.pc?.connectionState === "connected");
+      if (!nochDa) setStatus((s) => (s === "verbunden" ? "unterbrochen" : s === "fehler" ? s : "verbinde"));
+      // Erst schnell, dann seltener – aber nie länger als die Nachfrist.
       setTimeout(() => !beendet && verbinden(), wartezeit);
-      wartezeit = Math.min(wartezeit * 2, 10000);
+      wartezeit = Math.min(wartezeit * 2, 8000);
     }
 
+    const zz = zustand.current;
     verbinden();
     return () => {
       beendet = true;
+      // Bewusst gegangen: die anderen gleich informieren, ohne Nachfrist.
+      const z = zz;
+      if (z.id) {
+        fetch(`/api/raum/${token}/signal`, {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json", ...(ticket ? { "x-raum-ticket": ticket } : {}) },
+          body: JSON.stringify({ id: z.id, typ: "tschuess" }),
+        }).catch(() => null);
+        z.id = null;
+      }
       try {
         leser?.cancel();
       } catch {}
       alleSchliessen();
     };
-  }, [aktiv, token, kopf, verbindungAnlegen, beiSignal, alleSchliessen, peerSchliessen, melden]);
+  }, [aktiv, token, ticket, kopf, verbindungAnlegen, beiSignal, alleSchliessen, peerSchliessen, melden]);
+
+  // Wächter: Eine Verbindung, die getrennt bleibt oder nie zustande kommt,
+  // wird neu angestoßen – nicht erst, wenn der Browser sie aufgibt.
+  useEffect(() => {
+    if (!aktiv) return undefined;
+    const t = setInterval(() => {
+      const z = zustand.current;
+      if (!z.id) return;
+      for (const p of z.peers.values()) {
+        const st = p.pc?.connectionState;
+        const lange = Date.now() - (p.seit || 0);
+        const haengt = (st === "disconnected" && lange > 6000) || ((st === "new" || st === "connecting") && lange > 15000);
+        if (!haengt || !z.kanalOffen) continue;
+        p.seit = Date.now();
+        if (p.anbieter) anstossen(p);
+        else signal(p.id, "neustart", null);
+      }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [aktiv, signal, anstossen]);
 
   // Kurze Anzeige der Verbindungsart zum Gegenüber (Gast ↔ Host).
   useEffect(() => {
@@ -422,6 +508,18 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
     return gesendet;
   }, []);
 
+  // Neue Spur (z. B. Mikrofon nach Unterbrechung neu geholt) in alle
+  // laufenden Verbindungen einsetzen – ohne neue Aushandlung.
+  const spurErsetzen = useCallback((alt, neu) => {
+    for (const p of zustand.current.peers.values()) {
+      for (const tr of p.pc?.getTransceivers() || []) {
+        if (tr.stopped) continue;
+        const passt = tr.sender.track ? tr.sender.track === alt || tr.sender.track.kind === neu.kind : tr.receiver.track?.kind === neu.kind && tr.direction !== "recvonly";
+        if (passt) tr.sender.replaceTrack(neu).catch(() => null);
+      }
+    }
+  }, []);
+
   // Wartet, bis in den Bilder-Kanälen wenig ansteht – Seitenbilder sollen Ton
   // und Video nicht die Leitung wegnehmen. false, wenn kein Kanal mehr offen.
   const bildPlatz = useCallback(async (an) => {
@@ -465,5 +563,5 @@ export function useVerbindung({ token, ticket, lokal, aktiv, onDaten, onKanalOff
     [token, ticket]
   );
 
-  return { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz };
+  return { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen };
 }

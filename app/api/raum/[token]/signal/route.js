@@ -1,9 +1,10 @@
 import { teilnehmerFuer } from "@/lib/raum/zugang";
-import { istImRaum, weiterleiten } from "@/lib/raum/hub";
+import { gehen, istImRaum, weiterleiten } from "@/lib/raum/hub";
 
 // Eine Nachricht für den Verbindungsaufbau an den anderen im Raum. Nur, wer
 // mit derselben Rolle im Kanal angemeldet ist, darf senden.
 const TYPEN = new Set(["beschreibung", "kandidat", "neustart"]);
+// „tschuess“: Gerät verlässt den Raum bewusst (ohne Nachfrist, lib/raum/hub.js).
 const MAX_BYTES = 64 * 1024;
 
 export async function POST(request, { params }) {
@@ -19,6 +20,7 @@ export async function POST(request, { params }) {
   } catch {
     return Response.json({ error: "Ungültig." }, { status: 400 });
   }
+  if (body.typ === "tschuess") return Response.json({ ok: gehen(token, String(body.id || ""), t.rolle) });
   if (!istImRaum(token, String(body.id || ""), t.rolle) || !TYPEN.has(body.typ)) {
     return Response.json({ error: "Nicht im Raum." }, { status: 403 });
   }

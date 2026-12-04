@@ -302,7 +302,7 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
     },
     [unterlagenHolen, ticket]
   );
-  const { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz } = useVerbindung({
+  const { status, rolle, fern, teilnehmer, gastDa, zweitesGeraet, fehler, qualitaet, vorraum, wartend, einlassen, senden, bildPlatz, spurErsetzen } = useVerbindung({
     token,
     ticket,
     lokal,
@@ -506,14 +506,51 @@ export default function Raum({ token, titel, termin, gastName = "Gast", einlass 
     window.addEventListener("pointerdown", los, { once: true });
     return () => window.removeEventListener("pointerdown", los);
   }, [tonBlockiert]);
-  // Mikrofon unterwegs verloren (anderes Programm, Kopfhörer gezogen …)?
+  // Mikrofon unterwegs verloren (anderes Programm, Kopfhörer gezogen,
+  // Gerät gesperrt …): von selbst neu holen und in alle Verbindungen
+  // einsetzen. Vom System nur kurz stummgeschaltet: Hinweis, bis es zurück ist.
+  const mikroRef = useRef(mikro);
   useEffect(() => {
-    const spur = lokal?.getAudioTracks()[0];
+    mikroRef.current = mikro;
+  }, [mikro]);
+  const [mikroVersuch, setMikroVersuch] = useState(0);
+  useEffect(() => {
+    const spur = lokal?.getAudioTracks().find((t) => t.readyState === "live");
     if (!spur) return undefined;
-    const weg = () => setMedienHinweis("Das Mikrofon wurde getrennt – bitte den Raum verlassen und neu betreten.");
-    spur.addEventListener("ended", weg);
-    return () => spur.removeEventListener("ended", weg);
-  }, [lokal]);
+    let aus = false;
+    const zurueckholen = async () => {
+      for (let versuch = 0; versuch < 5 && !aus; versuch++) {
+        try {
+          const neu = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })).getAudioTracks()[0];
+          if (aus) {
+            neu.stop();
+            return;
+          }
+          neu.enabled = mikroRef.current;
+          lokal.removeTrack(spur);
+          lokal.addTrack(neu);
+          spurErsetzen(spur, neu);
+          setMedienHinweis("");
+          setMikroVersuch((n) => n + 1);
+          return;
+        } catch {
+          await new Promise((ok) => setTimeout(ok, 1500 * (versuch + 1)));
+        }
+      }
+      if (!aus) setMedienHinweis("Das Mikrofon ist weg – bitte prüfen, ob ein anderes Programm es benutzt, dann den Raum neu betreten.");
+    };
+    const stumm = () => setMedienHinweis("Das Mikrofon ist gerade vom Gerät unterbrochen (z. B. durch ein anderes Programm oder einen Anruf).");
+    const wieder = () => setMedienHinweis("");
+    spur.addEventListener("ended", zurueckholen);
+    spur.addEventListener("mute", stumm);
+    spur.addEventListener("unmute", wieder);
+    return () => {
+      aus = true;
+      spur.removeEventListener("ended", zurueckholen);
+      spur.removeEventListener("mute", stumm);
+      spur.removeEventListener("unmute", wieder);
+    };
+  }, [lokal, spurErsetzen, mikroVersuch]);
   // Beim Schließen des Tabs Kamera freigeben.
   useEffect(() => () => lokal?.getTracks().forEach((t) => t.stop()), [lokal]);
 

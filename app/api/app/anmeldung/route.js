@@ -1,6 +1,6 @@
 import { redeemAppCode } from "@/lib/auth/appCodes";
 import { doorCookie, doorCookieValue, gateActive } from "@/lib/auth/gate";
-import { SESSION_HOURS } from "@/lib/auth/sessions";
+import { APP_SESSION_DAYS } from "@/lib/auth/sessions";
 
 // Die Apple-App tauscht ihren Einmal-Code gegen eine Sitzung. Liegt bewusst
 // nicht unter /api/admin: Den Tür-Keks bekommt die App erst hier. Ohne
@@ -13,7 +13,7 @@ export async function POST(request) {
     device: request.headers.get("user-agent") || "",
   });
   if (!token) return new Response("Not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
-  const antwort = Response.json({ token, stunden: SESSION_HOURS }, { headers: { "Cache-Control": "no-store" } });
+  const antwort = Response.json({ token, stunden: APP_SESSION_DAYS * 24, tage: APP_SESSION_DAYS }, { headers: { "Cache-Control": "no-store" } });
   if (gateActive()) antwort.headers.append("Set-Cookie", doorCookie(doorCookieValue()));
   return antwort;
 }

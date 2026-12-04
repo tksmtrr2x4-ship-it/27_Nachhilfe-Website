@@ -20,3 +20,14 @@ test("Außerhalb der App tut die Brücke nichts", () => {
   assert.equal(inApp(), false);
   assert.equal(anApp({ art: "ort" }), false);
 });
+
+test("App-Sitzung: verlängert sich bei Nutzung, Browser-Sitzung nicht", async () => {
+  const { neuesEnde, APP_SESSION_DAYS } = await import("@/lib/auth/sessions");
+  const jetzt = Date.parse("2026-12-05T10:00:00Z");
+  const tag = 24 * 3600 * 1000;
+  assert.equal(neuesEnde({ expiresAt: new Date(jetzt + 3600e3) }, jetzt), null);
+  const app = { gleitendTage: APP_SESSION_DAYS, expiresAt: new Date(jetzt + 2 * tag) };
+  assert.equal(neuesEnde(app, jetzt).getTime(), jetzt + APP_SESSION_DAYS * tag);
+  // eben erst verlängert: nicht bei jeder Anfrage schreiben
+  assert.equal(neuesEnde({ ...app, expiresAt: new Date(jetzt + APP_SESSION_DAYS * tag - 60e3) }, jetzt), null);
+});

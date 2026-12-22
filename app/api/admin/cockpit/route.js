@@ -8,6 +8,7 @@ import { buildYearReport, entriesOfYear, kleinunternehmerCheck } from "@/lib/boo
 import { alleEintraege } from "@/lib/umsatz/alle";
 import { listeTodos } from "@/lib/admin/todos";
 import { buildCockpit } from "@/lib/admin/cockpit";
+import { neueUploads } from "@/lib/uploads/kanaele";
 import { monatVon } from "@/lib/umsatz/berechnung";
 
 // Eine Anfrage für die ganze Startseite. Vorher lud sie zwei Endpunkte und
@@ -22,13 +23,15 @@ export async function GET(request) {
     const bereich = searchParams.get("bereich") || "1M";
     const jahr = Number(heute.slice(0, 4));
 
-    const [bookings, students, invoices, journal, umsatz, todos] = await Promise.all([
+    const [bookings, students, invoices, journal, umsatz, todos, uploads] = await Promise.all([
       listBookings(),
       listStudentsWithStats(),
       listInvoices(),
       listEntries({ years: [jahr - 1, jahr] }),
       alleEintraege(),
       listeTodos(),
+      // Nur ein Hinweis – ein Problem mit der Ablage darf die Startseite nicht aufhalten.
+      neueUploads().catch(() => 0),
     ]);
 
     const ledger = {
@@ -38,7 +41,7 @@ export async function GET(request) {
       kleinunternehmer: kleinunternehmerCheck(journal, jahr),
     };
 
-    return Response.json(buildCockpit({ bookings, students, invoices, umsatz, ledger, todos, heute, monat, bereich }));
+    return Response.json(buildCockpit({ bookings, students, invoices, umsatz, ledger, todos, uploads, heute, monat, bereich }));
   } catch (err) {
     return adminErrorResponse(err, "Cockpit");
   }

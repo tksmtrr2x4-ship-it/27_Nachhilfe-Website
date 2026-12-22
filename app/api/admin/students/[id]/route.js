@@ -2,6 +2,7 @@ import { isAdminAuthorized, forbiddenResponse } from "@/lib/auth";
 import { adminErrorResponse, assertValid, AdminError } from "@/lib/adminError";
 import { deleteStudent, getStudent, getStudentOverview, updateStudent } from "@/lib/students/db";
 import { normalizeStudentInput } from "@/lib/students/validation";
+import { kanaeleVonSchueler, kanalLoeschen } from "@/lib/uploads/kanaele";
 
 export async function GET(request, { params }) {
   if (!(await isAdminAuthorized(request))) return forbiddenResponse();
@@ -44,7 +45,10 @@ export async function DELETE(request, { params }) {
   if (!(await isAdminAuthorized(request))) return forbiddenResponse();
   try {
     const { id } = await params;
-    return Response.json(await deleteStudent(id));
+    const ergebnis = await deleteStudent(id);
+    // Upload-Kanäle dieser Akte samt Dateien gehen mit.
+    for (const k of await kanaeleVonSchueler(id)) await kanalLoeschen(k._id);
+    return Response.json(ergebnis);
   } catch (err) {
     return adminErrorResponse(err, "Schüler");
   }

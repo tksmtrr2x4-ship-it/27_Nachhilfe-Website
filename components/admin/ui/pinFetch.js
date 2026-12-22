@@ -7,8 +7,18 @@ import { anApp } from "@/lib/admin/app";
 // Content-Disposition und den Popup-Trick beim Öffnen von PDFs je eigen
 // implementiert haben.
 
-function filenameOf(res) {
-  return res.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
+// filename* trägt den Namen mit Umlauten, filename="…" nur die ASCII-Fassung.
+export function filenameOf(res) {
+  const kopf = res.headers.get("Content-Disposition") || "";
+  const voll = kopf.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (voll) {
+    try {
+      return decodeURIComponent(voll);
+    } catch {
+      // Unlesbar kodiert – dann die ASCII-Fassung.
+    }
+  }
+  return kopf.match(/filename="([^"]+)"/)?.[1];
 }
 
 export async function fetchBlob(pin, url) {
@@ -44,6 +54,22 @@ export async function downloadProtectedFile(pin, url, fallbackName) {
   a.download = filename || fallbackName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+// Mehrere Dateien nacheinander laden. Die Apple-App zeigt am iPhone und iPad
+// jede geladene Datei in der Vorschau; mit der Klammer sammelt sie alle und
+// zeigt sie zusammen. Ältere App-Fassungen übergehen die beiden Nachrichten.
+export async function downloadProtectedFiles(pin, dateien) {
+  let anzahl = 0;
+  anApp({ art: "sammeln" });
+  try {
+    for (const { url, name } of dateien) {
+      await downloadProtectedFile(pin, url, name);
+      anzahl += 1;
+    }
+  } finally {
+    anApp({ art: "gesammelt", anzahl });
+  }
 }
 
 export async function uploadProtectedFile(pin, url, file, fieldName = "file") {
@@ -82,6 +108,7 @@ export function createAdminClient(pin, onUnauthorized) {
     blob: (url) => fetchBlob(pin, url),
     open: (url) => openProtectedFile(pin, url),
     download: (url, fallbackName) => downloadProtectedFile(pin, url, fallbackName),
+    downloadAlle: (dateien) => downloadProtectedFiles(pin, dateien),
     upload: (url, file, fieldName) => uploadProtectedFile(pin, url, file, fieldName),
   };
 }

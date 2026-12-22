@@ -115,11 +115,7 @@ export default function UploadKanaele({ studentId = "", studentName = "" }) {
             onOeffnen={(tage) => tun(() => patch({ id: k.id, aktion: "oeffnen", tage }), "Upload-Link ist offen.")}
             onLoeschen={() => kanalLoeschen(k)}
             onAnsehen={(d) => tun(() => client.open(adresse(k, d)))}
-            onLaden={(dateien) =>
-              tun(async () => {
-                for (const d of dateien) await client.download(adresse(k, d), d.name);
-              })
-            }
+            onLaden={(dateien) => tun(() => client.downloadAlle(dateien.map((d) => ({ url: adresse(k, d), name: d.name }))))}
             onDateiLoeschen={(d) => dateiLoeschen(k, d)}
           />
         ))}

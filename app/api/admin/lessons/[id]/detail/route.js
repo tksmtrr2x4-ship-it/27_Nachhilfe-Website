@@ -36,7 +36,10 @@ export async function GET(request, { params }) {
 
     // Der Entwurf zeigt, was tatsächlich auf der nächsten Rechnung stünde:
     // alle abrechenbaren Stunden dieser Familie, nicht nur diese eine.
-    const offen = lesson.invoiceId ? [] : await listUnbilledSessions(lesson.parentEmail);
+    const offen = lesson.invoiceId ? [] : await listUnbilledSessions(lesson.parentEmail, { customerId: customer?._id });
+    // Ohne E-Mail und ohne Profil gehört die Stunde zu niemandem – sie selbst
+    // bleibt trotzdem abrechenbar.
+    if (!lesson.invoiceId && isBillableSession(lesson, heute) && !offen.some((b) => b._id === lesson._id)) offen.push(lesson);
 
     // Ohne Rechnung bezahlt (bar, Überweisung, Karte)? Dann gehört ein
     // Journaleintrag dazu – der Drawer zeigt ihn und bietet bei Barzahlung

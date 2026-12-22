@@ -10,6 +10,6 @@ export async function GET(request) {
   if (!customer) return Response.json({ error: "Kund:in nicht gefunden." }, { status: 404 });
   // `lines`: dieselben Positionen wie beim Erzeugen eines Entwurfs – bei einem
   // versäumten Termin die zwei Ausfall-Positionen statt des Stundenpreises.
-  const sessions = (await listUnbilledSessions(customer.email)).map((s) => ({ ...s, lines: linesFromBooking(s) }));
+  const sessions = (await listUnbilledSessions(customer.email, { customerId: customer._id })).map((s) => ({ ...s, lines: linesFromBooking(s) }));
   return Response.json({ sessions });
 }

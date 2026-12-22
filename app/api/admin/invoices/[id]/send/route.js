@@ -1,5 +1,5 @@
 import { isAdminAuthorized, forbiddenResponse } from "@/lib/auth";
-import { getInvoice, getCustomer } from "@/lib/invoicing/db";
+import { findCustomerByEmail, getInvoice, getCustomer, updateCustomer } from "@/lib/invoicing/db";
 import { defaultInvoiceEmail, sendInvoice } from "@/lib/invoicing/issue";
 import { isMailConfigured } from "@/lib/mail";
 import { invoiceErrorResponse } from "@/lib/invoicing/api";
@@ -21,6 +21,9 @@ export async function GET(request, { params }) {
     text: invoice.lastEmail?.text || email.text,
     attachment: invoice.pdf.filename,
     eInvoiceConsent: consent,
+    // Bei der Kundin/dem Kunden fehlt die Adresse: Der Dialog bietet an, sie
+    // beim Senden gleich zu speichern.
+    adresseFehlt: Boolean(customer) && !customer.email,
     // Der Admin sieht die Warnung, entscheidet aber selbst.
     warnings: [
       ...(consent?.given ? [] : ["Keine dokumentierte Einwilligung in elektronische Rechnungen für diese:n Kund:in."]),
@@ -37,7 +40,20 @@ export async function POST(request, { params }) {
   try {
     const body = await request.json();
     const invoice = await sendInvoice(id, { to: body.to, subject: body.subject, text: body.text });
-    return Response.json({ invoice });
+    // Best-Effort nach dem Versand: Die Mail ist raus, ein Fehler hier darf
+    // nicht wie ein gescheiterter Versand aussehen.
+    let adresseGespeichert = false;
+    if (body.adresseMerken === true) {
+      try {
+        const customer = await getCustomer(invoice.customerId);
+        if (customer && !customer.email && !(await findCustomerByEmail(invoice.sentTo))) {
+          adresseGespeichert = Boolean(await updateCustomer(customer._id, { email: invoice.sentTo }));
+        }
+      } catch (err) {
+        console.error("Adresse konnte nicht gespeichert werden:", err);
+      }
+    }
+    return Response.json({ invoice, adresseGespeichert });
   } catch (err) {
     return invoiceErrorResponse(err);
   }

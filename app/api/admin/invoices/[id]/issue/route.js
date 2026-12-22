@@ -1,5 +1,6 @@
 import { isAdminAuthorized, forbiddenResponse } from "@/lib/auth";
-import { issueInvoice } from "@/lib/invoicing/issue";
+import { cancelInvoice, issueInvoice } from "@/lib/invoicing/issue";
+import { getInvoice } from "@/lib/invoicing/db";
 import { invoiceErrorResponse } from "@/lib/invoicing/api";
 
 // "Rechnung ausstellen": zieht die Nummer, erzeugt PDF/A-3 + XML, archiviert.
@@ -8,7 +9,11 @@ export async function POST(request, { params }) {
   if (!(await isAdminAuthorized(request))) return forbiddenResponse();
   const { id } = await params;
   try {
-    const invoice = await issueInvoice(id);
+    // Ein Storno-Entwurf wird nie für sich allein ausgestellt: Sonst gäbe es
+    // eine Stornorechnung, während das Original weiter als offen gilt.
+    const entwurf = await getInvoice(id);
+    const invoice =
+      entwurf?.type === "storno" && entwurf.status === "draft" ? await cancelInvoice(entwurf.cancelsInvoiceId) : await issueInvoice(id);
     return Response.json({ invoice });
   } catch (err) {
     return invoiceErrorResponse(err);

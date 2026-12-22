@@ -244,7 +244,7 @@ export default function InvoicesPanel({ adminFetch, pin, setNotice, openInvoiceI
       onBookingsChanged?.();
       await openSend(data.storno._id);
     } catch (err) {
-      setNotice(err.message);
+      setNotice(err.problems?.length ? `${err.message} ${err.problems.join(" ")}` : err.message);
     } finally {
       setBusy(false);
     }
@@ -995,6 +995,8 @@ function InvoiceEditor({ data, adminFetch, setNotice, fetchPdfBlobUrl, busy, onI
 function SendDialog({ invoice, adminFetch, setNotice, fetchPdfBlobUrl, onDone, onBack }) {
   const [form, setForm] = useState(null);
   const [sending, setSending] = useState(false);
+  const [merken, setMerken] = useState(true);
+  const [fehler, setFehler] = useState("");
   const [pdfUrl, setPdfUrl] = useState(null);
 
   useEffect(() => {
@@ -1006,16 +1008,23 @@ function SendDialog({ invoice, adminFetch, setNotice, fetchPdfBlobUrl, onDone, o
   useEffect(() => () => pdfUrl && URL.revokeObjectURL(pdfUrl), [pdfUrl]);
 
   async function send() {
+    setFehler("");
+    if (!form.to.trim()) {
+      setFehler("Bitte zuerst eine E-Mail-Adresse eintragen.");
+      document.getElementById("rechnung-an")?.focus();
+      return;
+    }
     if (form.warnings?.length && !confirm(`Hinweise:\n- ${form.warnings.join("\n- ")}\n\nTrotzdem senden?`)) return;
     setSending(true);
     try {
-      await adminFetch(`/api/admin/invoices/${invoice._id}/send`, {
+      const r = await adminFetch(`/api/admin/invoices/${invoice._id}/send`, {
         method: "POST",
-        body: JSON.stringify({ to: form.to, subject: form.subject, text: form.text }),
+        body: JSON.stringify({ to: form.to, subject: form.subject, text: form.text, adresseMerken: Boolean(form.adresseFehlt && merken) }),
       });
-      setNotice(`Rechnung ${invoice.number} an ${form.to} versendet.`);
+      setNotice(`Rechnung ${invoice.number} an ${form.to} versendet.${r.adresseGespeichert ? " Die Adresse ist jetzt hinterlegt." : ""}`);
       onDone();
     } catch (err) {
+      setFehler(err.message);
       setNotice(err.message);
     } finally {
       setSending(false);
@@ -1051,8 +1060,26 @@ function SendDialog({ invoice, adminFetch, setNotice, fetchPdfBlobUrl, onDone, o
         <div className="space-y-3">
           <label className="block">
             <span className={label}>An</span>
-            <input value={form.to} onChange={(e) => setForm((f) => ({ ...f, to: e.target.value }))} className={input} />
+            <input
+              id="rechnung-an"
+              type="email"
+              value={form.to}
+              onChange={(e) => {
+                setFehler("");
+                setForm((f) => ({ ...f, to: e.target.value }));
+              }}
+              placeholder="E-Mail-Adresse eintragen"
+              aria-invalid={Boolean(fehler)}
+              aria-describedby={fehler ? "rechnung-fehler" : undefined}
+              className={input}
+            />
           </label>
+          {form.adresseFehlt && (
+            <label className="flex items-center gap-2 text-sm text-[var(--ck-muted)]">
+              <input type="checkbox" checked={merken} onChange={(e) => setMerken(e.target.checked)} className="h-4 w-4 rounded border-[var(--ck-line)]" />
+              Es ist noch keine Adresse hinterlegt – diese für künftige Rechnungen speichern
+            </label>
+          )}
           <label className="block">
             <span className={label}>Betreff</span>
             <input value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} className={input} />
@@ -1062,6 +1089,11 @@ function SendDialog({ invoice, adminFetch, setNotice, fetchPdfBlobUrl, onDone, o
             <textarea value={form.text} rows={18} onChange={(e) => setForm((f) => ({ ...f, text: e.target.value }))} className={`${input} font-mono text-xs`} />
           </label>
           <p className="text-xs text-[var(--ck-muted)]">Anhang: {form.attachment}</p>
+          {fehler && (
+            <p id="rechnung-fehler" role="alert" className="rounded-md border border-[var(--ck-neg)]/35 p-3 text-sm text-[var(--ck-neg)]">
+              {fehler}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <button onClick={send} disabled={sending} className={btnPrimary}>
               {sending ? "Wird gesendet…" : "Jetzt senden"}

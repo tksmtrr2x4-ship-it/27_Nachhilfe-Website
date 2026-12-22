@@ -123,7 +123,7 @@ export default function DatenschutzPage() {
         </section>
 
         <section>
-          <h2 className="font-semibold text-slate-900 dark:text-white">5. Online-Unterricht</h2>
+          <h2 className="font-semibold text-slate-900 dark:text-white">5. Online-Unterricht und Upload-Links</h2>
           <p className="mt-2">
             Für online stattfindenden Unterricht nutze ich einen eigenen Unterrichtsraum auf dieser
             Website (Adresse <code>/meeting/…</code> aus der Bestätigungsmail). Bild und Ton gehen
@@ -149,6 +149,13 @@ export default function DatenschutzPage() {
             werden sie sofort gelöscht, spätestens aber einen Tag nach dem Termin automatisch. Sie sind
             nicht Teil der Datensicherung. Ob eine freigegebene Unterlage heruntergeladen wurde, wird nur
             für diese Stunde vermerkt und mit ihr gelöscht.
+          </p>
+          <p className="mt-2">
+            <strong>Dateien abgeben.</strong> Über einen Upload-Link können Sie mir ohne Anmeldung Dateien
+            schicken, etwa Fotos aus dem Heft. Ich speichere die Dateien, den Zeitpunkt und, wenn Sie ihn
+            angeben, Ihren Namen auf meinem Server in Deutschland und nutze sie nur für den Unterricht. Sie
+            werden spätestens 30 Tage nach dem Schließen des Links gelöscht. Rechtsgrundlage ist Art. 6
+            Abs. 1 lit. b DSGVO.
           </p>
         </section>
 

@@ -50,10 +50,7 @@ nginx braucht für Dateien über 1 MB die `location` für
 cd /var/www/lernsprung && sudo bash deploy/haertung-einrichten.sh nginx
 ```
 
-## Datenschutzerklärung (Vorschlag, nicht eingebaut)
+## Datenschutzerklärung
 
-> **Dateien abgeben.** Über einen Upload-Link können Sie mir ohne Anmeldung
-> Dateien schicken, etwa Fotos aus dem Heft. Ich speichere die Dateien, den
-> Zeitpunkt und, wenn Sie ihn angeben, Ihren Namen auf meinem Server in
-> Deutschland und nutze sie nur für den Unterricht. Sie werden spätestens
-> 30 Tage nach dem Schließen des Links gelöscht.
+Steht seit dem Go-live am 22.12.2026 in Abschnitt 5 (`app/datenschutz/page.js`).
+Ändern sich Fristen oder gespeicherte Angaben, muss der Text mit.

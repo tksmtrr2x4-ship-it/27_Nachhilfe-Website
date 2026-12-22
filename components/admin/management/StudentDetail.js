@@ -11,6 +11,7 @@ import ElternNachricht from "@/components/admin/management/ElternNachricht";
 import AkteZugang from "@/components/admin/management/AkteZugang";
 import SelbstauskunftKarte from "@/components/admin/management/SelbstauskunftKarte";
 import Themenfahrplan from "@/components/admin/management/Themenfahrplan";
+import UploadKanaele from "@/components/admin/uploads/UploadKanaele";
 import StudentForm from "@/components/admin/management/StudentForm";
 import LessonForm from "@/components/admin/management/LessonForm";
 import PaymentDialog from "@/components/admin/management/PaymentDialog";
@@ -129,7 +130,7 @@ export default function StudentDetail({ id, adminFetch, pin, setNotice, customer
   }
 
   async function removeNote(noteId) {
-    if (!confirm("Notiz löschen?")) return;
+    if (!(await confirm({ title: "Notiz löschen?", confirmLabel: "Löschen", danger: true }))) return;
     try {
       await adminFetch(`/api/admin/students/${id}/notes/${noteId}`, { method: "DELETE" });
       refresh();
@@ -139,7 +140,13 @@ export default function StudentDetail({ id, adminFetch, pin, setNotice, customer
   }
 
   async function removeStudent() {
-    if (!confirm(`Profil von ${student.name} mit allen Notizen endgültig löschen?\n\nDas lässt sich nicht rückgängig machen. Stunden, Rechnungen und Buchhaltungseinträge sind eigene Dokumente und bleiben bestehen.`)) return;
+    const ok = await confirm({
+      title: `Profil von ${student.name} endgültig löschen?`,
+      message: "Alle Notizen und über Upload-Links abgegebenen Dateien dieser Akte gehen mit. Das lässt sich nicht rückgängig machen. Stunden, Rechnungen und Buchhaltungseinträge sind eigene Dokumente und bleiben bestehen.",
+      confirmLabel: "Endgültig löschen",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await adminFetch(`/api/admin/students/${id}`, { method: "DELETE" });
       setNotice("Profil gelöscht.");
@@ -321,6 +328,10 @@ export default function StudentDetail({ id, adminFetch, pin, setNotice, customer
 
       <div className="mt-4">
         <Themenfahrplan student={student} lessons={lessons} adminFetch={adminFetch} setNotice={setNotice} onSaved={refresh} />
+      </div>
+
+      <div className={`${card} min-w-0`}>
+        <UploadKanaele studentId={student._id} studentName={student.name} />
       </div>
 
       {kundeBearbeiten ? (

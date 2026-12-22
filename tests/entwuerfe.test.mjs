@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entwurfBereinigen, grundGegenZeile } from "../lib/invoicing/entwuerfe.js";
+import { entwurfBereinigen, grundGegenZeile, zeilenGegenAusstellen } from "../lib/invoicing/entwuerfe.js";
 
 // Ein Entwurf darf nur Stunden enthalten, die noch abrechenbar sind. Wird eine
 // bar bezahlt, abgesagt oder gelöscht, muss ihre Zeile verschwinden – sonst
@@ -67,4 +67,12 @@ test("Wiederholen ändert nichts mehr", () => {
   const erst = entwurfBereinigen(d, map(stunde("a", { paymentLedgerEntryId: "j1" }), stunde("b")));
   const danach = entwurf(erst.lines, { bookingIds: erst.bookingIds });
   assert.equal(entwurfBereinigen(danach, map(stunde("a", { paymentLedgerEntryId: "j1" }), stunde("b"))).aktion, "behalten");
+});
+
+test("Storno: Die Stunden stehen noch auf dem Original – das darf die Stornorechnung nicht aufhalten", () => {
+  const stunden = map(stunde("a", { invoiceId: "original" }));
+  const storno = entwurf([zeile("a")], { _id: "s1", type: "storno", bookingIds: [], cancelsInvoiceId: "original" });
+  assert.deepEqual(zeilenGegenAusstellen(storno, stunden), []);
+  // Für eine normale zweite Rechnung bleibt dieselbe Stunde gesperrt.
+  assert.equal(zeilenGegenAusstellen(entwurf([zeile("a")]), stunden).length, 1);
 });

@@ -4,7 +4,7 @@ import { CONSENT_TEXT, requiresEarlyStartConsent } from "@/lib/legal/consents";
 import { TERMS_VERSION } from "@/lib/legal/terms";
 import { notifyAdminOfBooking } from "@/lib/adminNotify";
 import { getDb } from "@/lib/mongo";
-import { KONTO_COOKIE, sessionKonto, sitzungSieht } from "@/lib/kunden/konto";
+import { KONTO_COOKIE, darfMailSenden, kurz, sessionKonto, sitzungSieht } from "@/lib/kunden/konto";
 import { classOptionsForOffer, offerSubjects, subjectLabel, validateSelection } from "@/lib/subjectRules";
 
 function isValidEmail(value) {
@@ -19,25 +19,22 @@ export async function POST(request) {
   const konto = await sessionKonto(request.cookies.get(KONTO_COOKIE)?.value);
   if (!konto) return Response.json({ error: AKTE_NOETIG, akteNoetig: true }, { status: 401 });
 
-  const body = await request.json();
-  const {
-    offerId,
-    studentName,
-    studentClass,
-    subject,
-    courseLevel,
-    parentName,
-    parentEmail,
-    parentPhone,
-    notes,
-    contractConsent,
-    earlyStartConsent,
-    eInvoiceConsent,
-    requestedDate,
-    requestedTime,
-    locationType,
-    locationAddress,
-  } = body || {};
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") return Response.json({ error: "Ungültige Anfrage." }, { status: 400 });
+  const { offerId, contractConsent, earlyStartConsent, eInvoiceConsent } = body;
+  // Alle Freitexte als Text und in begrenzter Länge – egal, was geschickt wird.
+  const studentName = kurz(body.studentName, 120);
+  const studentClass = kurz(body.studentClass, 20);
+  const subject = kurz(body.subject, 80);
+  const courseLevel = kurz(body.courseLevel, 40);
+  const parentName = kurz(body.parentName, 120);
+  const parentEmail = kurz(body.parentEmail, 200);
+  const parentPhone = kurz(body.parentPhone, 40);
+  const notes = kurz(body.notes, 2000);
+  const requestedDate = kurz(body.requestedDate, 10);
+  const requestedTime = kurz(body.requestedTime, 5);
+  const locationType = kurz(body.locationType, 20);
+  const locationAddress = kurz(body.locationAddress, 300);
   // Wer bucht: Erziehungsberechtigte:r (Standard) oder die Schülerin / der
   // Schüler selbst – dann mit der Bestätigung, dass der Vertragsschluss mit
   // einer erwachsenen Begleitperson durchgeführt wurde.
@@ -120,7 +117,7 @@ export async function POST(request) {
   if (offer.mode === "both") allowedLocations.push("online");
 
   if (isSession) {
-    if (!requestedDate || !requestedTime) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || !/^\d{2}:\d{2}$/.test(requestedTime)) {
       return Response.json({ error: "Bitte einen Termin auswählen." }, { status: 400 });
     }
     // Nur zukünftige Termine akzeptieren (serverseitig, unabhängig vom
@@ -149,6 +146,11 @@ export async function POST(request) {
       { error: "Bitte den vorzeitigen Leistungsbeginn ausdrücklich bestätigen." },
       { status: 400 }
     );
+  }
+
+  // Jede Anfrage schickt mir eine Mail – eine Akte darf das nicht endlos auslösen.
+  if (!(await darfMailSenden(`buchung:${konto.customerId}`, { proSchluessel: 20, insgesamt: 200 }))) {
+    return Response.json({ error: "Das waren sehr viele Anfragen in kurzer Zeit. Bitte in einer Stunde noch einmal." }, { status: 429 });
   }
 
   // Beweisbares Protokoll: exakt angezeigter Wortlaut + Server-Zeitstempel

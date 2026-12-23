@@ -1,7 +1,7 @@
 import { getDb } from "@/lib/mongo";
 import { getCustomer, updateCustomer } from "@/lib/invoicing/db";
 import { createStudent, getStudent, updateStudent } from "@/lib/students/db";
-import { KONTO_COOKIE, sessionKonto, sitzungSieht } from "@/lib/kunden/konto";
+import { KONTO_COOKIE, darfMailSenden, sessionKonto, sitzungSieht } from "@/lib/kunden/konto";
 import {
   kundeAusSelbstauskunft,
   pruefeSelbstauskunft,
@@ -23,6 +23,8 @@ import { sendeZugang } from "@/lib/kunden/zugangVersand";
 async function sitzung(request) {
   return sessionKonto(request.cookies.get(KONTO_COOKIE)?.value);
 }
+
+const ZU_VIELE = { error: "Das waren sehr viele Änderungen in kurzer Zeit. Bitte in einer Stunde noch einmal." };
 
 async function angemeldet(request) {
   return (await sitzung(request))?.customerId || null;
@@ -48,6 +50,9 @@ export async function POST(request) {
   // Die Anmeldeadresse gilt, egal was im Formular steht.
   const { daten, probleme } = pruefeSelbstauskunft({ ...body, eltern: { ...body.eltern, email: kunde.email } });
   if (probleme.length > 0) return Response.json({ error: probleme[0], probleme }, { status: 400 });
+
+  // Legt Datensätze an und verschickt Mails – deshalb gebremst.
+  if (!(await darfMailSenden(`akte:${customerId}`, { proSchluessel: 6, insgesamt: 60 }))) return Response.json(ZU_VIELE, { status: 429 });
 
   await updateCustomer(customerId, stammOhneAdresse(daten));
   const schueler = await createStudent(schuelerAusSelbstauskunft(daten, customerId));
@@ -84,6 +89,8 @@ export async function PUT(request) {
 
   const { daten, probleme } = pruefeSelbstauskunft({ ...body, eltern: { ...body.eltern, email: kunde.email } });
   if (probleme.length > 0) return Response.json({ error: probleme[0], probleme }, { status: 400 });
+
+  if (!(await darfMailSenden(`akteaendern:${customerId}`, { proSchluessel: 20, insgesamt: 200 }))) return Response.json(ZU_VIELE, { status: 429 });
 
   await updateCustomer(customerId, stammOhneAdresse(daten));
   const { customerId: _egal, selbstAngelegt, ...aenderung } = schuelerAusSelbstauskunft(daten, customerId);

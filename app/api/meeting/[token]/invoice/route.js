@@ -3,6 +3,7 @@ import { normalizeRecipient, validateRecipient } from "@/lib/invoicing/validatio
 import { findOrCreateCustomerFromBooking, updateCustomer } from "@/lib/invoicing/db";
 import { CONSENT_TEXT, INVOICE_COMMITMENT_TEXT } from "@/lib/legal/consents";
 import { bekannteRechnungsdaten } from "@/lib/invoicing/bekannteAdresse";
+import { kurz } from "@/lib/kunden/konto";
 
 // Zahlungs-Gate der Meeting-Seite: „Per Rechnung zahlen“.
 // Zugriffsmodell wie die Meeting-Seite selbst – der lange Zufallstoken in
@@ -40,7 +41,13 @@ export async function POST(request, { params }) {
   const now = new Date().toISOString();
 
   if (body.step === "address") {
-    const address = normalizeRecipient({ ...body, country: body.country || "DE" });
+    const address = normalizeRecipient({
+      name: kurz(body.name, 120),
+      street: kurz(body.street, 120),
+      zip: kurz(body.zip, 10),
+      city: kurz(body.city, 80),
+      country: kurz(body.country, 2) || "DE",
+    });
     const problems = validateRecipient(address);
     if (problems.length > 0) {
       return Response.json({ error: problems.join(" ") }, { status: 400 });

@@ -10,6 +10,7 @@ const FENSTER_MS = 60 * 60 * 1000;
 function begrenzt(request) {
   const ip = clientIp(request);
   const jetzt = Date.now();
+  if (fenster.size > 5000) for (const [k, t] of fenster) if (jetzt - t[t.length - 1] >= FENSTER_MS) fenster.delete(k);
   const treffer = (fenster.get(ip) || []).filter((t) => jetzt - t < FENSTER_MS);
   treffer.push(jetzt);
   fenster.set(ip, treffer);

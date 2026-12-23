@@ -75,7 +75,8 @@ export async function POST(request) {
       requireUserVerification: true,
     });
   } catch (err) {
-    return Response.json({ error: `Passkey nicht angenommen: ${err.message}` }, { status: 400 });
+    console.warn("Passkey nicht angenommen:", err.message);
+    return Response.json({ error: "Passkey nicht angenommen. Bitte noch einmal versuchen." }, { status: 400 });
   }
 
   if (!verification.verified || !verification.registrationInfo) {

@@ -109,7 +109,8 @@ export async function POST(request) {
     });
   } catch (err) {
     await notePasskeyFailure(err.message);
-    return Response.json({ error: `Passkey nicht bestätigt: ${err.message}` }, { status: 401 });
+    console.warn("Passkey nicht bestätigt:", err.message);
+    return Response.json({ error: "Passkey nicht bestätigt. Bitte noch einmal versuchen." }, { status: 401 });
   }
 
   if (!verification.verified) {

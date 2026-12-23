@@ -1,6 +1,7 @@
 import { isAdminAuthorized, forbiddenResponse } from "@/lib/auth";
 import { listInvoices } from "@/lib/invoicing/db";
 import { isOverdue } from "@/lib/invoicing/api";
+import { euro, toCsv } from "@/lib/csv";
 
 const STATUS_LABEL = {
   draft: "Entwurf",
@@ -10,19 +11,6 @@ const STATUS_LABEL = {
   paid: "Bezahlt",
   cancelled: "Storniert",
 };
-
-// CSV mit ; als Trenner (Excel/Numbers im deutschen Gebietsschema) und BOM,
-// damit Umlaute direkt korrekt angezeigt werden. Formeln werden entschärft.
-function csvCell(value) {
-  let s = value == null ? "" : String(value);
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
-  if (/[";\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
-
-function euro(cents) {
-  return (cents / 100).toFixed(2).replace(".", ",");
-}
 
 export async function GET(request) {
   if (!(await isAdminAuthorized(request))) return forbiddenResponse();
@@ -44,7 +32,7 @@ export async function GET(request) {
     i.cancelsNumber || "",
     i.cancelledByInvoiceId ? invoices.find((x) => x._id === i.cancelledByInvoiceId)?.number || "" : "",
   ]);
-  const csv = "﻿" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n");
+  const csv = toCsv([header, ...rows]);
   const stamp = new Date().toISOString().slice(0, 10);
   return new Response(csv, {
     headers: {

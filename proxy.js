@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { GATE_COOKIE, doorCookieValid, gateActive } from "@/lib/auth/gate";
+import { fremdeHerkunft } from "@/lib/auth/herkunft";
 
 // Versteckte Tür zum Verwaltungsbereich.
 //
@@ -32,9 +33,11 @@ function handleGate(request) {
 // und wendet ihn auf seine eigenen internen Inline-Skripte an (siehe
 // node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md).
 //
-// Bewusst noch als "Content-Security-Policy-Report-Only" (siehe
-// docs/bestandsaufnahme.md Phase 1.4) – blockiert nichts, meldet Verstöße
-// nur in der Browser-Konsole, bis das auf der neuen Umgebung getestet ist.
+// Seit dem 23.12.2026 erzwungen (vorher nur „Report-Only“, Befund S-05):
+// Fremde Skripte führt der Browser nicht mehr aus. blob: ist nur für Bilder
+// (Foto auf die Tafel) und Rahmen (PDF-Vorschau der Rechnungen) erlaubt, nicht
+// für Skripte. Jede Seite muss dafür pro Anfrage gerendert werden.
+//
 // Kamera/Mikrofon sind seitenweit gesperrt – nur die Video-Unterricht-Seite
 // (/meeting/*) darf sie nutzen, und zwar für die eigene Origin und das dort
 // eingebettete Jitsi. Ohne diese Lockerung kann das iFrame trotz erteilter
@@ -48,6 +51,14 @@ export function proxy(request) {
   const gated = handleGate(request);
   if (gated) return gated;
 
+  const { pathname } = request.nextUrl;
+  if (pathname === "/api/bookings" || pathname === "/api/konto" || pathname.startsWith("/api/konto/")) {
+    if (fremdeHerkunft(request.method, request.headers)) {
+      return NextResponse.json({ error: "Diese Anfrage kam nicht von der Website." }, { status: 403 });
+    }
+    return NextResponse.next();
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
   // Kamera/Mikrofon: im Unterrichtsraum und im Kommunikations-Tool der
@@ -58,13 +69,13 @@ export function proxy(request) {
     default-src 'self';
     script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""};
     style-src 'self' 'unsafe-inline';
-    img-src 'self' data:;
+    img-src 'self' data: blob:;
     font-src 'self';
     object-src 'none';
     base-uri 'self';
     form-action 'self';
     frame-ancestors 'self';
-    frame-src 'self' https://meet.lernsprung-vs.de;
+    frame-src 'self' blob: https://meet.lernsprung-vs.de;
     worker-src 'self';
     manifest-src 'self';
   `;
@@ -72,10 +83,10 @@ export function proxy(request) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
-  requestHeaders.set("Content-Security-Policy-Report-Only", contentSecurityPolicyHeaderValue);
+  requestHeaders.set("Content-Security-Policy", contentSecurityPolicyHeaderValue);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
-  response.headers.set("Content-Security-Policy-Report-Only", contentSecurityPolicyHeaderValue);
+  response.headers.set("Content-Security-Policy", contentSecurityPolicyHeaderValue);
   response.headers.set(
     "Permissions-Policy",
     isMeeting ? MEETING_PERMISSIONS : RESTRICTIVE_PERMISSIONS
@@ -88,6 +99,12 @@ export const config = {
     // Die Verwaltungs-Schnittstellen laufen sonst nicht durch den Proxy –
     // die Tür muss aber auch für sie gelten.
     "/api/admin/:path*",
+    // Eigener Eintrag, damit die Tür auch bei Anfragen mit Prefetch-Kopf steht
+    // (die allgemeine Regel unten lässt solche Anfragen aus).
+    "/admin/:path*",
+    // Schülerakte: verändernde Anfragen nur von der eigenen Adresse.
+    "/api/konto/:path*",
+    "/api/bookings",
     {
       source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
       missing: [

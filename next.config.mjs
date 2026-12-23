@@ -9,11 +9,9 @@ const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
-  // Strict-Transport-Security ABSICHTLICH NICHT aktiv: erst einschalten,
-  // wenn TLS auf dem neuen Strato-Server nachweislich stabil läuft
-  // (siehe docs/deployment-strato.md) – ein verfrühtes HSTS kann Besucher
-  // bei TLS-Problemen dauerhaft aussperren.
-  // { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+  // Kein fremdes Fenster behält Zugriff auf eine geöffnete Seite.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  // Strict-Transport-Security setzt nginx (deploy/nginx/lernsprung-vs.de.conf).
 ];
 
 /** @type {import('next').NextConfig} */

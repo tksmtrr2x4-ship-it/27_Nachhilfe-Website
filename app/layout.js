@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { Caveat, Figtree, Fraunces, Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Header from "@/components/Header";
@@ -73,6 +74,7 @@ export async function generateMetadata() {
 export default async function RootLayout({ children }) {
   const settings = await getSettings();
   const logo = getLogoImage();
+  const nonce = (await headers()).get("x-nonce") || undefined;
   return (
     <html
       lang="de"
@@ -82,7 +84,8 @@ export default async function RootLayout({ children }) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: LICHT_SKRIPT }} />
+        {/* Den Nonce blendet der Browser nach dem Laden aus – daher kein Abgleich. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: LICHT_SKRIPT }} />
       </head>
       <body className="flex min-h-full flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         <Site>

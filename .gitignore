@@ -68,3 +68,21 @@ data/
 
 # Unterlagen des Unterrichtsraums in der Entwicklung (lib/raum/unterlagen.js)
 /.raum-unterlagen/
+
+# Hils Media Sicherheitsstandard – niemals committen
+.env
+.env.*
+!.env.example
+!.env.local.example
+*.key
+*.p12
+*.pfx
+id_rsa*
+credentials.json
+service-account*.json
+.hilsmedia-security/
+*.sql.gz
+*.dump
+backup*.sql
+dump*.sql
+*.bak

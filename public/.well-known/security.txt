@@ -1,0 +1,3 @@
+Contact: mailto:j.hils@lernsprung-vs.de
+Expires: 2027-12-23T00:00:00.000Z
+Preferred-Languages: de, en

@@ -28,7 +28,10 @@ export async function POST(request) {
 
   const schueler = await akteZumLogin(name, passwort);
   const kunde = schueler?.customerId ? await getCustomer(schueler.customerId) : null;
-  if (!schueler || !kunde) return Response.json({ error: FALSCH }, { status: 401 });
+  if (!schueler || !kunde) {
+    console.warn("Anmeldung Schülerakte: Name oder Passwort falsch."); // bewusst ohne Namen
+    return Response.json({ error: FALSCH }, { status: 401 });
+  }
 
   const token = await createKontoSession(kunde._id, {
     studentId: schueler._id,

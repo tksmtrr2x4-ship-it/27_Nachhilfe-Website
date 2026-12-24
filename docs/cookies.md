@@ -8,6 +8,10 @@ Next.js-`cookies()`-API über den gesamten Code (`app/`, `components/`, `lib/`).
 | Name | Setzer | Zweck | Laufzeit | Einstufung |
 |---|---|---|---|---|
 | `admin_pin` (`sessionStorage`) | [app/admin/page.js](../app/admin/page.js) — die Website selbst, ausgeführt im Browser der Betreiberin | Hält den eingegebenen Admin-PIN, damit die Betreiberin nach einem Seiten-Reload im PIN-geschützten `/admin`-Bereich angemeldet bleibt, statt den PIN erneut eingeben zu müssen. | Bis Tab/Fenster geschlossen wird oder aktiv über "Abmelden" gelöscht (`sessionStorage.removeItem`) — `sessionStorage` überlebt ohnehin keinen Browser-Neustart. | **Technisch notwendig**, kein Consent nötig. Betrifft ausschließlich die Betreiberin selbst in ihrem eigenen, durch den PIN geschützten Bereich — keine Besucher:innen-Daten, keine Übermittlung an Dritte, kein Tracking. |
+| `lernsprung_pause` (Cookie) | [components/Weihnachtspause.js](../components/Weihnachtspause.js), erst beim Schließen des Hinweisfensters | Merkt sich, dass der Hinweis zur Weihnachtspause geschlossen wurde. Wert immer `1`, keine Kennung. | Bis 7. Januar 2027, 0 Uhr | **Technisch notwendig**: setzt nur um, was die Person mit dem Schließen verlangt. Kein Tracking, keine Dritten. |
+
+> Nachtrag 24.12.2026: Der Rest dieses Dokuments beschreibt den Stand von Phase 1.3. Den
+> aktuellen Gesamtstand für Besucher:innen nennt die Datenschutzerklärung, Abschnitt 7.
 
 **Sonst nichts.** Keine Cookies (kein `document.cookie`, kein `Set-Cookie`-Header, keine
 Verwendung der Next.js-`cookies()`-API irgendwo im Projekt), kein `localStorage`.

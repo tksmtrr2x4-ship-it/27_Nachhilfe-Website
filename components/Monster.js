@@ -27,7 +27,7 @@ const BESCHRIFTUNG = {
   lernen: "Das Lernsprung-Monster lernt",
 };
 
-export default function Monster({ size = 160, laune, wechselnAlle = 9000, className = "" }) {
+export default function Monster({ size = 160, laune, wechselnAlle = 9000, muetze = false, loading = "lazy", className = "" }) {
   // Auf dem Server immer dieselbe Laune – sonst rendern Server und Browser
   // Unterschiedliches (Hydration-Fehler). Gewürfelt wird erst nach dem Mount.
   const [aktuell, setAktuell] = useState(laune || LAUNEN[0]);
@@ -51,12 +51,34 @@ export default function Monster({ size = 160, laune, wechselnAlle = 9000, classN
       aria-label={BESCHRIFTUNG[aktuell] || "Das Lernsprung-Monster"}
     >
       <span className="mon-figur">
-        <Picture image={BILD} decorative className="mon-bild" />
+        <Picture image={BILD} decorative loading={loading} className="mon-bild" />
+        {muetze ? <Weihnachtsmuetze /> : null}
       </span>
       {aktuell === "fussball" ? <Ball /> : null}
       {aktuell === "hockey" ? <Eishockey /> : null}
       {aktuell === "lernen" ? <Buch /> : null}
     </span>
+  );
+}
+
+// Sitzt zwischen den Hörnern, im Koordinatensystem des Bildes (640 × 601) und
+// innerhalb der Figur – so macht sie jede Bewegung mit.
+function Weihnachtsmuetze() {
+  const krempe = "M186 142 Q 278 68 396 82";
+  return (
+    <svg className="mon-muetze" viewBox={`0 0 ${BILD.width} ${BILD.height}`} aria-hidden="true">
+      <path
+        d="M192 132 C 184 84 194 46 216 12 C 184 -6 148 0 112 24 C 118 -48 188 -106 262 -90 C 342 -72 386 0 394 76 Z"
+        fill="#c93a2b"
+        stroke="#14304a"
+        strokeWidth="9"
+        strokeLinejoin="round"
+      />
+      <path d="M216 12 C 226 -8 240 -22 258 -30" fill="none" stroke="#14304a" strokeWidth="7" strokeLinecap="round" />
+      <path d={krempe} fill="none" stroke="#14304a" strokeWidth="60" strokeLinecap="round" />
+      <path d={krempe} fill="none" stroke="#fffaf2" strokeWidth="43" strokeLinecap="round" />
+      <circle cx="108" cy="28" r="31" fill="#fffaf2" stroke="#14304a" strokeWidth="9" />
+    </svg>
   );
 }
 

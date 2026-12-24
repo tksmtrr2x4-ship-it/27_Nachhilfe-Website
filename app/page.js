@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { getSettings, listOffers } from "@/lib/db";
 import { getAktenLogoImage, getPortraitImage } from "@/lib/logo";
@@ -11,6 +12,8 @@ import { CANCEL_FREE_HOURS } from "@/lib/legal/terms";
 import JsonLd from "@/components/JsonLd";
 import { organizationSchema, priceRangeFromOffers } from "@/lib/structuredData";
 import { abPreis } from "@/lib/preise";
+import Weihnachtspause from "@/components/Weihnachtspause";
+import { PAUSE_COOKIE, pauseAktiv } from "@/lib/weihnachtspause";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +72,7 @@ function Krakel({ children }) {
 
 export default async function HomePage() {
   const [settings, offers] = await Promise.all([getSettings(), listOffers({ onlyActive: true })]);
+  const pauseZeigen = pauseAktiv() && !(await cookies()).has(PAUSE_COOKIE);
   const portrait = getPortraitImage(320);
   const portraitGross = getPortraitImage(640);
   const logo = getAktenLogoImage();
@@ -131,6 +135,7 @@ export default async function HomePage() {
 
   return (
     <div className="overflow-x-clip">
+      {pauseZeigen ? <Weihnachtspause /> : null}
       <JsonLd
         nodes={[
           organizationSchema({

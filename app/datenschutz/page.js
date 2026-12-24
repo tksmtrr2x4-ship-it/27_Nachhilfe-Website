@@ -185,13 +185,23 @@ export default function DatenschutzPage() {
         <section>
           <h2 className="font-semibold text-slate-900 dark:text-white">7. Cookies und lokale Speicherung</h2>
           <p className="mt-2">
-            Für Besucher:innen der öffentlichen Seite werden{" "}
+            Beim bloßen Besuch der öffentlichen Seite werden{" "}
             <strong>keine Cookies</strong> gesetzt und
-            keine Daten in localStorage/sessionStorage des Browsers abgelegt. Solange Sie sich
-            nicht anmelden, ändert sich daran nichts. Diese Speicherzugriffe betreffen
-            ausschließlich angemeldete Personen bzw. Teilnehmende einer Stunde:
+            keine Daten in localStorage/sessionStorage des Browsers abgelegt. Gespeichert wird
+            nur in diesen Fällen, jeweils ausgelöst durch Ihre eigene Handlung, eine Anmeldung oder die
+            Teilnahme an einer Stunde:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>
+              Wenn Sie den Hinweis zur Weihnachtspause auf der Startseite schließen, merkt sich
+              der Cookie <code>lernsprung_pause</code> genau das, damit der Hinweis nicht erneut
+              erscheint. Er enthält keine Kennung und läuft mit dem Ende der Pause ab (7. Januar 2027).
+            </li>
+            <li>
+              Stellen Sie am Lichtschalter „hell“ oder „gedimmt“ ein, bleibt diese Wahl im
+              localStorage Ihres Browsers (<code>lernsprung-licht</code>), bis Sie zurück auf
+              „wie am Gerät“ schalten oder die Websitedaten löschen.
+            </li>
             <li>
               In der Schülerakte (Abschnitt 3) setze ich nach Ihrer Anmeldung den Cookie{" "}
               <code>lernsprung_konto</code> (30 Tage). Er hält allein die Anmeldung aufrecht und
@@ -208,7 +218,7 @@ export default function DatenschutzPage() {
           </ul>
           <p className="mt-2">
             Diese Zugriffe sind nach § 25 Abs. 2 Nr. 2 TDDDG unbedingt erforderlich, um die
-            ausdrücklich gewünschte Funktion (angemeldet bleiben, Tafel behalten) bereitzustellen, und daher von
+            ausdrücklich gewünschte Funktion (angemeldet bleiben, Tafel behalten, Hinweis geschlossen lassen, Licht einstellen) bereitzustellen, und daher von
             der Einwilligungspflicht ausgenommen. Eine Analyse des Nutzungsverhaltens findet nicht
             statt. Deshalb gibt es auf dieser Seite bewusst kein Cookie-Consent-Banner.
           </p>

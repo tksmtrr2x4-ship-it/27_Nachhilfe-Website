@@ -1035,3 +1035,150 @@ button:hover > .arrow-slide {
   0%, 100% { transform: rotate(0deg); }
   50% { transform: rotate(2.5deg) translateY(-2%); }
 }
+
+/* ---- Weihnachtspause (components/Weihnachtspause.js) ----
+   Winternacht im Petrol der Mappe, darunter das helle Blatt. Wie Akte und
+   Karteikarte bleibt das Blatt auch gedimmt hell. */
+.mon-muetze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+html:has(.pause[open]) {
+  overflow: hidden;
+}
+.pause {
+  margin: auto;
+  width: min(480px, 100vw);
+  max-width: none;
+  max-height: 100dvh;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: transparent;
+  color: #384757;
+}
+.pause::backdrop {
+  background: rgb(14 30 44 / 0.62);
+}
+.pause[open] {
+  animation: lernsprung-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pause-karte {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 0.03) 0 2px, transparent 2px 5px),
+    linear-gradient(180deg, #17384f, #2b5d80 230px);
+  /* Klein gehalten: Der scrollbare Rahmen schneidet größere Schatten ab. */
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.35);
+}
+.pause-szene {
+  position: relative;
+  display: flex;
+  height: 212px;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 16px;
+}
+.pause-huegel {
+  position: absolute;
+  inset: auto 0 -1px;
+  width: 100%;
+  height: 78px;
+}
+.pause-blatt {
+  position: relative;
+  padding: 10px clamp(18px, 6vw, 32px) 26px;
+  background: var(--etikett);
+  text-align: center;
+}
+/* Text liegt über dem Schnee, die Blattfläche darunter. */
+.pause-blatt > * {
+  position: relative;
+  z-index: 3;
+}
+@media (max-width: 419px), (max-height: 720px) {
+  .pause-szene {
+    height: 158px;
+    padding-bottom: 8px;
+  }
+  .pause-huegel {
+    height: 58px;
+  }
+  .pause .mon {
+    width: 112px !important;
+    height: 105px !important;
+  }
+  .pause-blatt {
+    padding-top: 4px;
+    padding-bottom: 18px;
+  }
+}
+.pause-zu {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  height: 44px;
+  width: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: #fbf6ee;
+}
+.pause-zu:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+.pause-zu:focus-visible {
+  outline-color: #fbf6ee;
+  border-radius: 999px;
+}
+.pause .knopf:focus-visible {
+  outline-color: #1f4e6e;
+  border-radius: 999px;
+}
+
+/* Schnee im ganzen Fenster, hinter dem Text. Jede Flocke ist ein Streifen in Fensterhöhe
+   mit der Flocke am oberen Ende – so genügt ein translateY in Prozent. Der
+   blaue Rand macht sie auch auf dem hellen Blatt sichtbar. Ruhelage ist --y:
+   Bei „Bewegung reduzieren" stehen die Flocken still im Bild. */
+.pause-schnee {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pause-schnee span {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--g);
+  height: 100%;
+  transform: translate3d(0, var(--y), 0);
+  animation: lernsprung-schnee var(--dauer) linear var(--start) infinite;
+}
+.pause-schnee span::before {
+  content: "";
+  display: block;
+  width: var(--g);
+  height: var(--g);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgb(120 160 185 / 0.4);
+}
+@keyframes lernsprung-schnee {
+  0% { transform: translate3d(0, -3%, 0); }
+  50% { transform: translate3d(var(--wind), 49%, 0); }
+  100% { transform: translate3d(0, 101%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pause-schnee span {
+    animation: none;
+  }
+}
